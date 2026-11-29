@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: ourly-prototype
+    runtime: node
+    plan: free
+    buildCommand: "echo no build"
+    healthCheckPath: /
+    startCommand: node server.js
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: DATA_DIR
+        value: /tmp/ourly-data
+      - key: PAYMENT_PROVIDER
+        value: mock
