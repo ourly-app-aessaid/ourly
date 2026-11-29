@@ -1,0 +1,18 @@
+/* ONE place to change the look. Edit these variables only. */
+:root {
+  --bg: #fff8f1;            /* cream background */
+  --card: #ffffff;
+  --text: #3b2740;
+  --muted: #8a7690;
+  --accent-1: #ff7a8a;      /* coral pink */
+  --accent-2: #9b7bff;      /* soft purple */
+  --gradient: linear-gradient(135deg, var(--accent-1), var(--accent-2));
+  --ok: #3cbf8a;
+  --warn: #ffb347;
+  --line: #f1e3ea;
+  --p0: var(--accent-1);    /* player 1 colour in games */
+  --p1: var(--accent-2);    /* player 2 colour in games */
+  --radius: 20px;
+  --shadow: 0 6px 20px rgba(155, 123, 255, 0.14);
+  --font: "Segoe UI", "Noto Sans Arabic", "Noto Sans", system-ui, -apple-system, Tahoma, sans-serif;
+}
