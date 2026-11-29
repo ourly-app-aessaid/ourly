@@ -323,10 +323,12 @@ const COIN_PACKS = { p10: { coins: 10, mad: 10 }, p30: { coins: 30, mad: 25 }, p
 const payments = require('./payments');
 const PLANS = { month: { days: 30, mad: 30, coins: 30 }, year: { days: 365, mad: 250, coins: 400 } }; // subscription price (MAD, charged in USD by PayPal) + bonus coins
 
+// ---------- music: on by default for the owner and the owner's partner; the owner can grant or revoke per user ----------
+function musicOn(u) { if (!u) return false; if (typeof u.musicOv === 'boolean') return u.musicOv; if (isOwner(u)) return true; const pr = u.pairId && db.pairs[u.pairId]; const pt = pr && partnerOf(pr, u.id); return !!(pt && isOwner(pt)); }
 // ---------- state view ----------
 function meView(u) {
   return { notice: getNotice(), isOwner: isOwner(u), avatar: u.avatar || (isOwner(u) ? NINJA : ''), avatars: isOwner(u) ? AVATARS : AVATARS.filter((v) => v !== NINJA), id: u.id, email: u.email, name: u.name, gender: u.gender, lang: u.lang, tz: u.tz, code: u.code, coins: u.coins, gifts: u.gifts || 0, paidGifts: u.paidGifts || 0, freeGifts: u.freeGifts || 0, owned: [],
-    premiumUntil: u.premiumUntil || 0, subUntil: u.subUntil || 0, pushOn: (u.push || []).length > 0, shareOpen: u.shareOpen !== false, stickers: u.stickers || [], stickerCredits: u.stickerCredits || 0, paired: !!u.pairId };
+    premiumUntil: u.premiumUntil || 0, subUntil: u.subUntil || 0, pushOn: (u.push || []).length > 0, shareOpen: u.shareOpen !== false, stickers: u.stickers || [], stickerCredits: u.stickerCredits || 0, paired: !!u.pairId, music: musicOn(u) };
 }
 function stateFor(u) {
   const out = { notice: getNotice(), now: now(), me: meView(u), incoming: null, outgoing: null, pair: null, partner: null };
@@ -438,7 +440,7 @@ async function api(req, res, url) {
         const all = Object.values(db.users), t = now(), day = 86400000;
     const byDay = {}; for (const x of all) { const d = new Date(x.created || 0).toISOString().slice(0, 10); byDay[d] = (byDay[d] || 0) + 1; }
     return json(res, 200, { stats: { users: all.length, pairs: Object.keys(db.pairs).length, paired: all.filter((x) => x.pairId).length, active24h: all.filter((x) => t - (x.lastSeen || 0) < day).length, active7d: all.filter((x) => t - (x.lastSeen || 0) < 7 * day).length, orders: Object.keys(db.orders || {}).length, signupsByDay: byDay, earnings: { mockOrdersPaid: Object.values(db.orders || {}).filter((o) => o.status === 'paid').length, mockMAD: Object.values(db.orders || {}).filter((o) => o.status === 'paid').reduce((n, o) => n + (o.mad || (COIN_PACKS[o.packId] || {}).mad || 0), 0), ads: 'placeholder' }, notice: getNotice(), storage: store.kind },
-      users: all.sort((a, b) => (b.created || 0) - (a.created || 0)).map((x) => ({ id: x.id, blocked: !!x.blocked, owner: x.id === db.ownerId, name: x.name, email: x.email, created: x.created, lastSeen: x.lastSeen, paired: !!x.pairId, lang: x.lang, coins: x.coins })) });
+      users: all.sort((a, b) => (b.created || 0) - (a.created || 0)).map((x) => ({ id: x.id, blocked: !!x.blocked, owner: x.id === db.ownerId, name: x.name, email: x.email, created: x.created, lastSeen: x.lastSeen, paired: !!x.pairId, lang: x.lang, coins: x.coins, music: musicOn(x), musicOv: typeof x.musicOv === 'boolean' ? x.musicOv : null })) });
   }
   if (p === '/api/ver') return json(res, 200, { v: ver.get(u.id) || 0 });
   if (p === '/api/events') {
@@ -472,6 +474,10 @@ async function api(req, res, url) {
     const copy = JSON.parse(JSON.stringify(db)); for (const x of Object.values(copy.users || {})) { delete x.sessions; delete x.sessAt; }
     res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Disposition': 'attachment; filename="ar-cheriki-backup-' + today() + '.json"', 'Cache-Control': 'no-store' });
     return res.end(JSON.stringify({ exportedAt: new Date().toISOString(), data: copy }));
+  }
+  if (p === '/api/admin/music') { // owner: grant (true), revoke (false) or reset to default (null) the music feature for one user
+    const t = db.users[String(b.id)]; if (!t) return json(res, 400, { error: 'target' });
+    if (b.on === null) delete t.musicOv; else t.musicOv = !!b.on; save(); ver.set(t.id, (ver.get(t.id) || 0) + 1); sseTo(t.id, 'state', {}); return json(res, 200, { ok: true, music: musicOn(t) });
   }
   if (p === '/api/admin/block') {
     const t = db.users[String(b.id)]; if (!t || t.id === db.ownerId) return json(res, 400, { error: 'target' });
@@ -579,6 +585,16 @@ async function api(req, res, url) {
     const pid = pt.id; if (ops.length) { liveTo(pid, { from: u.name, ops }); if (!online(pid) && (u.liveNotiAt || 0) < now() - 60000) { u.liveNotiAt = now(); notifyUser(pid, 'live', u.name); } }
     return json(res, 200, { ok: true, online: online(pid) });
   }
+  if (p === '/api/music/get' || p === '/api/music/set') { // shared playback for the pair: both partners hear the same track; needs the music feature on for the caller
+    if (!musicOn(u)) return json(res, 403, { error: 'music_off' });
+    if (p === '/api/music/set') {
+      if (limited('mu' + u.id, 40, 10000)) return json(res, 429, { error: 'rate' });
+      const i = Math.floor(Number(b.i)), pos = Number(b.pos);
+      if (!(i >= 0 && i < 500) || !(pos >= 0 && pos < 40000)) return json(res, 400, { error: 'bad' });
+      pair.music = { i, playing: !!b.playing, pos, at: now(), by: u.id }; save(); sseTo(pt.id, 'music', pair.music);
+    }
+    const m = pair.music || null; return json(res, 200, { m: m ? { ...m, pos: m.playing ? m.pos + (now() - m.at) / 1000 : m.pos } : null });
+  }
   if (p === '/api/notify/poll') { // native Android background check: new partner chat messages / expressions since the cursor. Generic text only, no message content.
     const T = { ar: { chat: 'رسالة جديدة', item: 'أرسل لك شيئًا 💌' }, en: { chat: 'New message', item: 'Sent you something 💌' }, fr: { chat: 'Nouveau message', item: 'Vous a envoyé quelque chose 💌' } }[u.lang] || { chat: 'New message', item: 'Sent you something 💌' };
     const chat = (pair.chat || []).filter((m) => m.by !== u.id), inbox = (pair.inbox || []).filter((m) => m.from !== u.id);
@@ -674,7 +690,7 @@ async function api(req, res, url) {
 }
 
 // ---------- static ----------
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.png': 'image/png' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.txt': 'text/plain; charset=utf-8' };
 let APK = null; try { APK = Buffer.from(JSON.parse(fs.readFileSync(path.join(__dirname, 'apk.json'), 'utf8')).b64, 'base64'); } catch (e) {}
 let ICONS = {}; try { ICONS = JSON.parse(fs.readFileSync(path.join(__dirname, 'icons.json'), 'utf8')); } catch (e) {}
 const CSP = "default-src 'self'; script-src 'self' https://www.youtube.com https://s.ytimg.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' data: blob:; connect-src 'self'; font-src 'self' data:; frame-src https://www.youtube.com https://www.youtube-nocookie.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
