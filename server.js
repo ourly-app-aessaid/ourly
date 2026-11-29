@@ -39,7 +39,7 @@ function touchStreak(u, pair, pt) {
 const today = () => new Date().toISOString().slice(0, 10);
 const dayNum = () => Math.floor(now() / 86400000);
 const sha = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
-const SESSION_MS = 90 * 86400000;
+const SESSION_MS = Infinity; // signed in until the user logs out (or resets the password / is blocked)
 const byToken = (t) => { if (!t) return null; const h = sha(t); const u = Object.values(db.users).find((x) => (x.sessions || []).includes(h)); if (!u) return null; u.sessAt = u.sessAt || {}; if (!u.sessAt[h]) { u.sessAt[h] = now(); save(); } if (now() - u.sessAt[h] > SESSION_MS) { u.sessions = u.sessions.filter((x) => x !== h); delete u.sessAt[h]; save(); return null; } return u; };
 const getNotice = () => (db.ownerId && db.users[db.ownerId] && db.users[db.ownerId].notice) || null;
 const webpush = require('./push');
@@ -81,7 +81,7 @@ const byEmail = (e) => Object.values(db.users).find((u) => u.email === e);
 function hashPw(pw) { const salt = crypto.randomBytes(16); return { salt: salt.toString('hex'), hash: crypto.scryptSync(pw, salt, 64).toString('hex') }; }
 function checkPw(pw, p) { if (!p) return false; const h = crypto.scryptSync(pw, Buffer.from(p.salt, 'hex'), 64); return crypto.timingSafeEqual(h, Buffer.from(p.hash, 'hex')); }
 const EMAIL_RE = /^[^\s@<>]{1,64}@[^\s@<>]{1,200}\.[^\s@<>]{2,}$/;
-function newSession(u) { const t = rid(24); u.sessions = [...(u.sessions || []), sha(t)].slice(-10); u.sessAt = u.sessAt || {}; u.sessAt[sha(t)] = now(); for (const k of Object.keys(u.sessAt)) if (!u.sessions.includes(k)) delete u.sessAt[k]; return t; }
+function newSession(u) { const t = rid(24); u.sessions = [...(u.sessions || []), sha(t)].slice(-50); u.sessAt = u.sessAt || {}; u.sessAt[sha(t)] = now(); for (const k of Object.keys(u.sessAt)) if (!u.sessions.includes(k)) delete u.sessAt[k]; return t; }
 const byCode = (c) => Object.values(db.users).find((u) => u.code === c);
 function newCode() {
   const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
