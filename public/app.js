@@ -75,7 +75,7 @@ function muSync() {
 function muBar() { const b = document.getElementById('mbar'); if (b) b.outerHTML = musicBar(); }
 function musicBar() {
   const t = TRACKS[MU.i][1];
-  return `<div class="mbar" id="mbar"><button data-a="muprev" aria-label="prev">⏮</button><button data-a="mutoggle" aria-label="play/pause">${MU.playing && !MU.paused ? '⏸' : '▶️'}</button><button data-a="munext" aria-label="next">⏭</button><span class="mt" data-a="mulist">🎵 ${MU.i + 1}/${TRACKS.length} ${esc(t)}</span><button data-a="sfxtoggle" aria-label="mute">${SFX.muted ? '🔇' : '🔊'}</button>${MU.list ? `<div class="mlist">${TRACKS.map((x, k) => `<button data-a="mupick" data-v="${k}" class="${k === MU.i ? 'on' : ''}">${k + 1}. ${esc(x[1])}${MU.bad[k] ? ' ⚠️' : ''}</button>`).join('')}</div>` : ''}</div>`;
+  return `<div class="mbar" id="mbar"><button data-a="muprev" aria-label="prev">⏮</button><button data-a="mutoggle" aria-label="play/pause">${MU.playing && !MU.paused ? '⏸' : '▶️'}</button><button data-a="munext" aria-label="next">⏭</button><button data-a="muback" aria-label="back 10 seconds" class="sk">−10</button><button data-a="mufwd" aria-label="forward 10 seconds" class="sk">+10</button><span class="mt" data-a="mulist">🎵 ${MU.i + 1}/${TRACKS.length} ${esc(t)}</span><button data-a="sfxtoggle" aria-label="mute">${SFX.muted ? '🔇' : '🔊'}</button>${MU.list ? `<div class="mlist">${TRACKS.map((x, k) => `<button data-a="mupick" data-v="${k}" class="${k === MU.i ? 'on' : ''}">${k + 1}. ${esc(x[1])}${MU.bad[k] ? ' ⚠️' : ''}</button>`).join('')}</div>` : ''}</div>`;
 }
 // ----- synthesized sounds (WebAudio, no assets) -----
 const SFX = { ctx: null, muted: localStorage.mute === '1' };
@@ -442,6 +442,8 @@ const A = {
   mutoggle() { MU.paused = MU.playing ? true : false; localStorage.musicPaused = MU.paused ? '1' : '0'; if (MU.ready) { MU.paused ? MU.p.pauseVideo() : MU.p.playVideo(); } else muSync(); muBar(); },
   munext() { MU.paused = false; localStorage.musicPaused = '0'; muNext(1); },
   muprev() { MU.paused = false; localStorage.musicPaused = '0'; muNext(-1); },
+  muback() { if (MU.ready) MU.p.seekTo(Math.max(0, MU.p.getCurrentTime() - 10), true); },
+  mufwd() { if (MU.ready) MU.p.seekTo(MU.p.getCurrentTime() + 10, true); },
   mulist() { MU.list = !MU.list; muBar(); },
   mupick(el) { MU.i = +el.dataset.v; MU.paused = false; MU.list = false; if (MU.ready) MU.p.loadVideoById(TRACKS[MU.i][0]); muBar(); },
   sfxtoggle() { SFX.muted = !SFX.muted; localStorage.mute = SFX.muted ? '1' : '0'; muSync(); if (!SFX.muted) sfx('pop'); render(); },
@@ -649,4 +651,4 @@ function liveRecv(d) {
   if (!LV.el) liveOpen(true, d.from); else if (LV.el.querySelector('#lvt')) LV.el.querySelector('#lvt').textContent = '✍️ ' + d.from;
   liveApply(d.ops); if (navigator.vibrate && d.ops.some((o) => o.t === 't')) navigator.vibrate(40);
   if (LV.auto) { clearTimeout(LV.idle); LV.idle = setTimeout(() => { if (LV.auto) liveClose(); }, 45000); }
-                                                                          }
+    }
