@@ -28,6 +28,7 @@ function connect() {
   window.es.addEventListener('state', refresh);
   window.es.addEventListener('chat', (e) => { try { chatEvt(JSON.parse(e.data)); } catch (x) {} });
   window.es.addEventListener('typing', chTyping);
+  window.es.addEventListener('music', (e) => { try { muApply(JSON.parse(e.data)); } catch (x) {} });
   window.es.addEventListener('gamewait', () => { if (navigator.vibrate) navigator.vibrate([60, 40, 60]); });
   window.es.addEventListener('here', (e) => { try { toast('👋 ' + STR[lang].here.replace('{n}', JSON.parse(e.data).name)); } catch (x) {} });
   window.es.addEventListener('live', (e) => { try { liveRecv(JSON.parse(e.data)); } catch (x) {} });
@@ -56,24 +57,36 @@ function notifyNew() {
   }
 }
 // ----- game music: YouTube embedded player (nothing downloaded or hosted) -----
-const TRACKS = [["NkjtrJzip-o", "Amr Diab Tamally Maak عمرودياب تملي معـاك"], ["OELuR5M3qHk", "Chaabi Watra Nayda Ambiance Wa3ra | الوترة شعبي واعــرا د..."], ["E3ksRWzQt1s", "Abdellah daoudi - Aamer lhoub maghelbni  - شعبي مغربي"], ["P9SPVfZ3vNk", "عبد الله الداودي قالو ليا غير نساها"], ["WCo_kpuEVf0", "Samedi Soir"], ["TyjQQ8-L6dE", "حبك جابني بالليل"], ["HIC3U3lw-0g", "سعيد ولد الحوات Said Oueld El Houate  نوضي تشربي 2022"], ["bs8O0azs-ZQ", "Mansit Chajra - Abdellah DAOUDI (New Single 2015)"], ["FirJe3W2Lf8", "Amr Diab - Qusad Einy | Lyrics Video | عمرو دياب - قصاد عيني"], ["QVEhSnID6QQ", "الستاتي – الطوموبيل اللي ركبتي فيها | Stati - Tomobil Li..."], ["akzd2PcNdrg", "حبيبة بابا رشا | كتاكيت بيبي"]];
+const TRACKS = [["NkjtrJzip-o", "Amr Diab Tamally Maak عمرودياب تملي معـاك"], ["OELuR5M3qHk", "Chaabi Watra Nayda Ambiance Wa3ra | الوترة شعبي واعــرا د..."], ["E3ksRWzQt1s", "Abdellah daoudi - Aamer lhoub maghelbni  - شعبي مغربي"], ["P9SPVfZ3vNk", "عبد الله الداودي قالو ليا غير نساها"], ["WCo_kpuEVf0", "Samedi Soir"], ["TyjQQ8-L6dE", "حبك جابني بالليل"], ["HIC3U3lw-0g", "سعيد ولد الحوات Said Oueld El Houate  نوضي تشربي 2022"], ["bs8O0azs-ZQ", "Mansit Chajra - Abdellah DAOUDI (New Single 2015)"], ["FirJe3W2Lf8", "Amr Diab - Qusad Einy | Lyrics Video | عمرو دياب - قصاد عيني"], ["QVEhSnID6QQ", "الستاتي – الطوموبيل اللي ركبتي فيها | Stati - Tomobil Li..."], ["akzd2PcNdrg", "حبيبة بابا رشا | كتاكيت بيبي"], ["pbDZCR6vIbs", "Histoire Kdima"], ["iTXpHU0m7S4", "Cheb akil   NTA OMRI"], ["BFfRBvwRXOw", "Mazel mazel"], ["On_5gNULzIk", "Diroulha El aakal"], ["i1O1FfoLaZo", "Jak Elmarsoul"], ["MUWpcwa-OGk", "Bdit Ntwahchah"], ["YBETWFkzTtM", "Bilel Tacchini - Choufou L’amour Madar Fiya Live 2023 (Cover Amine Bab"], ["vqnonGlSe1w", "Cheb Faycal - Galbek houa lbanka"], ["iCrXYJzIXDg", "Khatira Khatira"], ["XQg7H8Vrc1E", "Malki Haka Weliti"], ["qDCfbPkpV2E", "HICHEM TGV 2024 | FATOU LIYAM | Hani Mirigé & Houssem Magic (SON ORIGI"], ["et50gZV5xGI", "Khlass nwite"], ["pQglcUK-644", "Kader Japonais - Nti Sbabi نتي سبابي (Official Music Video)"], ["10HUuDzoers", "Cheb Bilal - Romantique (Official Music Video)"], ["fpEHMEp34VI", "Al 3ichq Al Mamnou3"], ["0jJHV0a1o2o", "El Milieu"], ["iDyrm1kwf1E", "Smaat Biha"], ["cqOyvhsk99g", "Abdou Gambetta ft Raouf Samourai -Hala Rani Fiha زهري وين بيها ( MUSIC"], ["8wwXFG_OJ78", "Cheb Momo 2023 - Dikrayat ❤️ - ❤️ذكريات ( Exclusive Video ) Avec Pachi"], ["pGTPAaSVrv8", "Galbi Khasah Molah"], ["-PHZNG3hZGY", "Cheb MoMo 2022 - Roho Gouloulha  / واقيلا عشق جديد ( Exclusive Video )"], ["0GM7TgENhjc", "El Khobz Ou Lma"], ["9woRPqcS63c", "C'est toi que jaime"], ["5SrfxYPfRf4", "Cheb Akil - Wech Teswa Denia Bla Bik / الشاب عقيل - واش تسوى الدنيا بل"], ["uMFRGDj5dsY", "chab akil n9sam b allah 2013"], ["JMU81zW7Jqk", "Samira l'Oranaise ft Dj Souhil - Une Semaine Après"], ["Nsid_I9MnTs", "Mabkach Hssab Bini W Binek"]];
 const MU = { i: 0, p: null, ready: false, playing: false, paused: localStorage.musicPaused === '1', list: false, bad: {}, api: false };
 const inGameScreen = () => !!screen && screen !== 'daily';
 function muLoad() {
-  if (MU.api) return; MU.api = true;
+  if (MU.api || !(S && S.me && S.me.music)) return; MU.api = true;
   let box = document.getElementById('ytbox'); if (!box) { box = document.createElement('div'); box.id = 'ytbox'; box.innerHTML = '<div id="ytp"></div>'; document.body.appendChild(box); }
   window.onYouTubeIframeAPIReady = () => { MU.p = new YT.Player('ytp', { width: 200, height: 200, videoId: TRACKS[MU.i][0], playerVars: { playsinline: 1, controls: 0, rel: 0, origin: location.origin }, events: { onReady: () => { MU.ready = true; muSync(); }, onStateChange: (e) => { MU.playing = e.data === 1; if (e.data === 0) muNext(1); muBar(); }, onError: (e) => { MU.err = e.data; MU.bad[MU.i] = 1; if (Object.keys(MU.bad).length < TRACKS.length) muNext(1); muBar(); } } }); };
   const sc = document.createElement('script'); sc.src = 'https://www.youtube.com/iframe_api'; sc.async = true; document.head.appendChild(sc);
 }
 function muNext(d) { for (let k = 0; k < TRACKS.length; k++) { MU.i = (MU.i + d + TRACKS.length) % TRACKS.length; if (!MU.bad[MU.i]) break; } if (MU.ready) { MU.p.loadVideoById(TRACKS[MU.i][0]); if (MU.paused || !inGameScreen()) MU.p.pauseVideo(); } muBar(); }
 function muSync() {
+  if (!(S && S.me && S.me.music)) return;
   if (!inGameScreen()) { if (MU.ready && MU.playing) MU.p.pauseVideo(); return; }
-  muLoad(); if (!MU.ready) return;
+  muLoad(); muPull(); if (!MU.ready) return;
   try { SFX.muted ? MU.p.mute() : MU.p.unMute(); } catch (e) {}
   if (!MU.paused && !MU.playing) { try { MU.p.playVideo(); } catch (e) {} }
 }
+// shared playback: user actions are sent to the server, the partner's player follows (small delay, usually 1-3 s)
+function muShare() { if (!(S && S.me && S.me.music)) return; let pos = 0; try { pos = MU.ready ? MU.p.getCurrentTime() : 0; } catch (e) {} api('/music/set', { i: MU.i, playing: !MU.paused, pos }).catch(() => {}); }
+function muApply(m) {
+  if (!m || !(S && S.me && S.me.music)) return; MU.i = Math.min(m.i, TRACKS.length - 1); MU.paused = !m.playing; localStorage.musicPaused = MU.paused ? '1' : '0';
+  if (MU.ready) { try { const id = TRACKS[MU.i][0]; const cur = MU.p.getVideoData && MU.p.getVideoData().video_id;
+    if (cur !== id) MU.p.loadVideoById(id, m.pos || 0); else if (Math.abs(MU.p.getCurrentTime() - (m.pos || 0)) > 3) MU.p.seekTo(m.pos || 0, true);
+    if (MU.paused || !inGameScreen()) MU.p.pauseVideo(); else MU.p.playVideo(); } catch (e) {} }
+  muBar();
+}
+function muPull() { if (!(S && S.me && S.me.music) || Date.now() - (MU.pulled || 0) < 15000) return; MU.pulled = Date.now(); api('/music/get').then((r) => { if (r && r.m) muApply(r.m); }).catch(() => {}); }
 function muBar() { const b = document.getElementById('mbar'); if (b) b.outerHTML = musicBar(); }
 function musicBar() {
+  if (!(S && S.me && S.me.music)) return '';
   const t = TRACKS[MU.i][1];
   return `<div class="mbar" id="mbar"><button data-a="muprev" aria-label="prev">⏮</button><button data-a="mutoggle" aria-label="play/pause">${MU.playing && !MU.paused ? '⏸' : '▶️'}</button><button data-a="munext" aria-label="next">⏭</button><button data-a="muback" aria-label="back 10 seconds" class="sk">−10</button><button data-a="mufwd" aria-label="forward 10 seconds" class="sk">+10</button><span class="mt" data-a="mulist">🎵 ${MU.i + 1}/${TRACKS.length} ${esc(t)}</span><button data-a="sfxtoggle" aria-label="mute">${SFX.muted ? '🔇' : '🔊'}</button>${MU.list ? `<div class="mlist">${TRACKS.map((x, k) => `<button data-a="mupick" data-v="${k}" class="${k === MU.i ? 'on' : ''}">${k + 1}. ${esc(x[1])}${MU.bad[k] ? ' ⚠️' : ''}</button>`).join('')}</div>` : ''}</div>`;
 }
@@ -185,7 +198,7 @@ function viewMain() {
   if (screen === 'ludo') return `<div class="lfull">${sLudo(S.pair.games.ludo)}</div>${modal ? viewModal() : ''}`;
   let body = screen ? viewScreen() : ({ home: viewHome, express: viewExpress, games: viewGames, shop: viewShop, me: viewMe }[tab])();
   const nav = `<div class="nav">${tabs.map(([k, i, t]) => k === 'chat' ? `<button data-a="chat" class="navchat"><i>💬</i>${T('chat')}<em class="chb" style="display:none"></em></button>` : `<button class="${tab === k && !screen ? 'on' : ''}" data-a="tab" data-v="${k}"><i>${i}</i>${T(t)}</button>`).join('')}</div>`;
-  const ad = isPremium() ? '' : `<div class="ad">${T('adSpace')}</div>`;
+  const ad = (isPremium() || window.AndroidApp) ? '' : `<div class="ad">${T('adSpace')}</div>`;
   const wg = S.partner && S.partner.inGame && screen !== S.partner.inGame ? `<div class="invite">🎮 <span>${esc(STR[lang].gameWait.replace('{n}', S.partner.name).replace('{g}', T('g_' + S.partner.inGame)))}</span><button class="btn small" data-a="joingame" data-v="${S.partner.inGame}">${T('joinGame')}</button></div>` : '';
   return `<div class="top"><span class="logo">${APP_NAME[L()]}</span>${topLang()}<span class="badge">🪙 ${S.me.coins}</span></div>${wg}<div class="main">${body}</div>${ad}${nav}${modal ? viewModal() : ''}`;
 }
@@ -454,13 +467,13 @@ const A = {
   },
   cancelreq() { api('/cancel', {}); }, accept() { api('/accept', {}); }, decline() { api('/decline', {}); },
   tab(el) { tab = el.dataset.v; screen = null; navPush(); render(); window.scrollTo(0, 0); },
-  mutoggle() { MU.paused = MU.playing ? true : false; localStorage.musicPaused = MU.paused ? '1' : '0'; if (MU.ready) { MU.paused ? MU.p.pauseVideo() : MU.p.playVideo(); } else muSync(); muBar(); },
-  munext() { MU.paused = false; localStorage.musicPaused = '0'; muNext(1); },
-  muprev() { MU.paused = false; localStorage.musicPaused = '0'; muNext(-1); },
-  muback() { if (MU.ready) MU.p.seekTo(Math.max(0, MU.p.getCurrentTime() - 10), true); },
-  mufwd() { if (MU.ready) MU.p.seekTo(MU.p.getCurrentTime() + 10, true); },
+  mutoggle() { MU.paused = MU.playing ? true : false; localStorage.musicPaused = MU.paused ? '1' : '0'; if (MU.ready) { MU.paused ? MU.p.pauseVideo() : MU.p.playVideo(); } else muSync(); muBar(); muShare(); },
+  munext() { MU.paused = false; localStorage.musicPaused = '0'; muNext(1); muShare(); },
+  muprev() { MU.paused = false; localStorage.musicPaused = '0'; muNext(-1); muShare(); },
+  muback() { if (MU.ready) MU.p.seekTo(Math.max(0, MU.p.getCurrentTime() - 10), true); muShare(); },
+  mufwd() { if (MU.ready) MU.p.seekTo(MU.p.getCurrentTime() + 10, true); muShare(); },
   mulist() { MU.list = !MU.list; muBar(); },
-  mupick(el) { MU.i = +el.dataset.v; MU.paused = false; MU.list = false; if (MU.ready) MU.p.loadVideoById(TRACKS[MU.i][0]); muBar(); },
+  mupick(el) { MU.i = +el.dataset.v; MU.paused = false; MU.list = false; if (MU.ready) MU.p.loadVideoById(TRACKS[MU.i][0]); muBar(); muShare(); },
   sfxtoggle() { SFX.muted = !SFX.muted; localStorage.mute = SFX.muted ? '1' : '0'; muSync(); if (!SFX.muted) sfx('pop'); render(); },
   lset() { window.luSet = !window.luSet; render(); },
   screen(el) { window.luSet = false; screen = el.dataset.v || null; quiz.self = null; navPush(); render(); window.scrollTo(0, 0); },
@@ -667,4 +680,4 @@ function liveRecv(d) {
   if (!LV.el) liveOpen(true, d.from); else if (LV.el.querySelector('#lvt')) LV.el.querySelector('#lvt').textContent = '✍️ ' + d.from;
   liveApply(d.ops); if (navigator.vibrate && d.ops.some((o) => o.t === 't')) navigator.vibrate(40);
   if (LV.auto) { clearTimeout(LV.idle); LV.idle = setTimeout(() => { if (LV.auto) liveClose(); }, 45000); }
-                                                                           }
+                       }
