@@ -205,3 +205,7 @@ Object.assign(STICKERS, {'fire': '🔥', 'rainbow': '🌈', 'cloud': '☁️', '
 Object.assign(STR.ar, {stPick:'اختر ملصقًا واحدًا (شاهدت إعلانًا)', stAd:'شاهد إعلانًا لفتح ملصق واحد'});
 Object.assign(STR.en, {stPick:'Pick one sticker (ad watched)', stAd:'Watch an ad to unlock one sticker'});
 Object.assign(STR.fr, {stPick:'Choisis un sticker (pub vue)', stAd:'Regarde une pub pour débloquer un sticker'});
+
+Object.assign(STR.ar, { inviteWa: 'دعوة عبر واتساب', photos: 'الصور', myPhoto: 'صورتي', couplePhoto: 'صورتنا معًا', dailyReward: '+5 عملات لكما' });
+Object.assign(STR.en, { inviteWa: 'Invite via WhatsApp', photos: 'Photos', myPhoto: 'My photo', couplePhoto: 'Our photo', dailyReward: '+5 coins each' });
+Object.assign(STR.fr, { inviteWa: 'Inviter via WhatsApp', photos: 'Photos', myPhoto: 'Ma photo', couplePhoto: 'Notre photo', dailyReward: '+5 pièces chacun' });
