@@ -245,6 +245,12 @@ function viewShop() {
    <button class="msg" data-a="ad" data-v="premium">⭐ ${T('adPremium')}</button><button class="msg" </div>`;
   return h;
 }
+const DELT = { ar: ['حذف حسابي', 'سيُحذف حسابك وكل بياناتك وبيانات الثنائي نهائيًا. اكتب كلمة المرور للتأكيد.', 'حذف نهائيًا', 'إلغاء', 'تم حذف حسابك'], en: ['Delete my account', 'Your account and all your data, including the shared pair data, will be deleted permanently. Enter your password to confirm.', 'Delete permanently', 'Cancel', 'Your account was deleted'], fr: ['Supprimer mon compte', 'Votre compte et toutes vos données, y compris celles du duo, seront supprimés définitivement. Saisissez votre mot de passe pour confirmer.', 'Supprimer définitivement', 'Annuler', 'Votre compte a été supprimé'] };
+function delUI() {
+  const t = DELT[L()];
+  if (!window.delOpen) return `<button class="btn ghost" style="margin-top:8px;color:#c0392b" data-a="delopen">🗑️ ${t[0]}</button>`;
+  return `<div style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px"><p class="sub">${t[1]}</p><input id="delpw" type="password" autocomplete="current-password" data-nokeep="1" placeholder="${T('password')}"><p id="delerr" style="color:#d33;margin:6px 0"></p><button class="btn" style="background:#c0392b" data-a="delgo">${t[2]}</button> <button class="btn ghost" data-a="delopen">${t[3]}</button></div>`;
+}
 function viewMe() {
   return `<div class="card"><h3>${T('myCode')}</h3><div class="code">${esc(S.me.code)}</div><p class="sub" style="margin:8px 0">${T('myCodeHint')}</p></div>
   <div class="card"><h3>🙂 ${T('pickAvatar')}</h3><div class="avgrid">${S.me.avatars.map((v) => `<button class="avp ${S.me.avatar === v ? 'on' : ''}" data-a="setavatar" data-v="${v}">${v}</button>`).join('')}</div></div>
@@ -253,7 +259,7 @@ function viewMe() {
   <div class="card"><h3>${T('name')}</h3><div class="row"><input id="myname" value="${esc(S.me.name)}" maxlength="24"><button class="btn small" data-a="savename">${T('save')}</button></div>
    <h3 style="margin-top:12px">${T('language')}</h3><div class="chips">${['ar', 'en', 'fr'].map((c) => `<button class="chip ${L() === c ? 'on' : ''}" data-a="profilelang" data-v="${c}">${{ ar: 'العربية', en: 'English', fr: 'Français' }[c]}</button>`).join('')}</div>
    <h3 style="margin-top:12px">${T('iam')}</h3><div class="chips"><button class="chip ${S.me.gender === 'm' ? 'on' : ''}" data-a="profilegender" data-v="m">${T('male')}</button><button class="chip ${S.me.gender === 'f' ? 'on' : ''}" data-a="profilegender" data-v="f">${T('female')}</button></div></div>
-  <div class="card"><p class="sub" dir="ltr">${T('account')}: ${esc(S.me.email)}</p><p class="sub">🔒 ${T('private')}</p><button class="btn ghost" data-a="unlink">${T('unlink')}</button><button class="btn ghost" style="margin-top:8px" data-a="logout">${T('logout')}</button></div>`;
+  <div class="card"><p class="sub" dir="ltr">${T('account')}: ${esc(S.me.email)}</p><p class="sub">🔒 ${T('private')}</p><button class="btn ghost" data-a="unlink">${T('unlink')}</button><button class="btn ghost" style="margin-top:8px" data-a="logout">${T('logout')}</button>${delUI()}</div>`;
 }
 function viewModal() {
   if (modal.type === 'gift') return modal.reveal
@@ -431,6 +437,8 @@ const A = {
     const r = await rawPost('/reset/confirm', { email: $('#em').value, code: $('#rc').value, password: $('#pw').value });
     if (r.ok) { authMode = 'login'; authErr = ''; authInfo = STR[lang].resetDone; } else { authInfo = ''; authErr = STR[lang]['e_' + r.error] || r.error; } render();
   },
+  delopen() { window.delOpen = !window.delOpen; render(); },
+  async delgo() { const r = await rawPost('/account/delete', { email: S.me.email, password: $('#delpw').value }); if (r.ok) { window.delOpen = false; localStorage.removeItem('token'); token = ''; S = null; if (window.es) { window.es.close(); window.es = null; } render(); toast(DELT[L()][4]); } else $('#delerr').textContent = r.error === 'owner' ? '✗ owner' : T('e_' + (r.error || 'net')); },
   async logout() { await api('/logout', {}); localStorage.removeItem('token'); token = ''; S = null; if (window.es) { window.es.close(); window.es = null; } lastItem = ''; render(); },
   copycode() { navigator.clipboard && navigator.clipboard.writeText(S.me.code); toast(T('copied')); },
   setrel(el) { relation = el.dataset.v; render(); },
@@ -652,4 +660,4 @@ function liveRecv(d) {
   if (!LV.el) liveOpen(true, d.from); else if (LV.el.querySelector('#lvt')) LV.el.querySelector('#lvt').textContent = '✍️ ' + d.from;
   liveApply(d.ops); if (navigator.vibrate && d.ops.some((o) => o.t === 't')) navigator.vibrate(40);
   if (LV.auto) { clearTimeout(LV.idle); LV.idle = setTimeout(() => { if (LV.auto) liveClose(); }, 45000); }
-                                                                                                          }
+    }
