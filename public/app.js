@@ -192,13 +192,13 @@ function viewShop() {
   const left = Math.max(0, S.me.premiumUntil - Date.now()); const m = S.me;
   const next = BADGE_STEPS.find((x) => x > m.gifts); const earned = BADGE_STEPS.filter((x) => x <= m.gifts);
   const toFree = FREE_GIFT_EVERY - (m.paidGifts % FREE_GIFT_EVERY);
-  let h = `<div class="card hero"><div class="avatar">🪙</div><div><b>${m.coins} ${T('coins')}</b><small>${T('mockNote')}</small></div></div>`;
+  let h = `<div class="card hero"><div class="avatar">🪙</div><div><b>${m.coins} ${T('coins')}</b></div></div>`;
   h += `<div class="card"><h3>💰 ${T('buyCoins')}</h3><div class="row packs">${COIN_PACKS.map((p) => `<button class="btn ghost" style="padding:12px 4px" data-a="pack" data-v="${p.id}">🪙 ${p.coins}<br><small>${p.mad} ${T('mad')}</small></button>`).join('')}</div></div>`;
   h += `<div class="card"><h3>🏅 ${T('rewards')}</h3><div class="row stat"><div><div class="n">${m.gifts}</div><small>${T('giftsSent')}</small></div><div><div class="n">${m.freeGifts}</div><small>${T('freeGiftCredits')}</small></div></div>
    <div class="cats" style="margin:8px 0">${BADGE_STEPS.map((x) => `<span class="${earned.includes(x) ? 'both' : ''}" style="${earned.includes(x) ? '' : 'opacity:.5'}">${BADGE_ICONS[x]} ${x}</span>`).join('')}</div>
    <p class="sub" style="font-size:12px;margin:0">${T('freeGiftRule')} (${toFree}/${FREE_GIFT_EVERY})</p></div>`;
   for (const g in GIFT_GROUPS) h += `<div class="card"><h3>${pick(GIFT_GROUP_NAMES[g])}</h3><div class="shop-grid">${GIFT_GROUPS[g].map((id) => `<div class="item"><i>${STICKERS[id]}</i><small>${GIFT_NAMES[L()][id]}</small><button class="btn small" data-a="gift" data-v="${id}">🪙 ${GIFTS[id]}</button>${m.freeGifts > 0 && GIFTS[id] <= FREE_GIFT_MAX ? `<button class="btn ghost small" data-a="gift" data-v="${id}" data-free="1">${T('useFree')}</button>` : ''}</div>`).join('')}</div></div>`;
-  h += `<div class="card"><h3>⭐ ${T('premium')}</h3><p class="sub">${T('premiumPerks')}</p>${isSub() ? `<p class="badge">✓ ${T('premiumOn')} · ${new Date(S.me.subUntil).toLocaleDateString()}</p>` : ''}<div class="row"><button class="btn ghost" data-a="premium" data-v="month">${T('month')}<br><small>30 ${T('mad')}</small></button><button class="btn ghost" data-a="premium" data-v="year">${T('year')}<br><small>250 ${T('mad')}</small></button></div><p class="sub" style="margin-top:6px">${T('mockNote')}</p></div>`;
+  h += `<div class="card"><h3>⭐ ${T('premium')}</h3><p class="sub">${T('premiumPerks')}</p>${isSub() ? `<p class="badge">✓ ${T('premiumOn')} · ${new Date(S.me.subUntil).toLocaleDateString()}</p>` : ''}<div class="row"><button class="btn ghost" data-a="premium" data-v="month">${T('month')}<br><small>30 ${T('mad')}</small></button><button class="btn ghost" data-a="premium" data-v="year">${T('year')}<br><small>250 ${T('mad')}</small></button></div></div>`;
   h += `<div class="card"><h3>📺 ${T('watchAd')}</h3>${S.me.premiumUntil > Date.now() ? `<p class="badge">⭐ ${T('premiumOn')} · ${Math.ceil(left / 60000)} ${T('minutes')} ${T('leftTime')}</p>` : ''}${isBonus() ? `<p class="badge">🌼 ${T('adStickers')}</p>` : ''}
    <button class="msg" data-a="ad" data-v="premium">⭐ ${T('adPremium')}</button><button class="msg" </div>`;
   return h;
@@ -210,7 +210,7 @@ function viewMe() {
   <div class="card"><h3>${T('name')}</h3><div class="row"><input id="myname" value="${esc(S.me.name)}" maxlength="24"><button class="btn small" data-a="savename">${T('save')}</button></div>
    <h3 style="margin-top:12px">${T('language')}</h3><div class="chips">${['ar', 'en', 'fr'].map((c) => `<button class="chip ${L() === c ? 'on' : ''}" data-a="profilelang" data-v="${c}">${{ ar: 'العربية', en: 'English', fr: 'Français' }[c]}</button>`).join('')}</div>
    <h3 style="margin-top:12px">${T('iam')}</h3><div class="chips"><button class="chip ${S.me.gender === 'm' ? 'on' : ''}" data-a="profilegender" data-v="m">${T('male')}</button><button class="chip ${S.me.gender === 'f' ? 'on' : ''}" data-a="profilegender" data-v="f">${T('female')}</button></div></div>
-  <div class="card"><p class="sub" dir="ltr">${T('account')}: ${esc(S.me.email)}</p><p class="sub">🔒 ${T('private')}</p><p class="sub">${T('stubNote')}</p><button class="btn ghost" data-a="unlink">${T('unlink')}</button><button class="btn ghost" style="margin-top:8px" data-a="logout">${T('logout')}</button></div>`;
+  <div class="card"><p class="sub" dir="ltr">${T('account')}: ${esc(S.me.email)}</p><p class="sub">🔒 ${T('private')}</p><button class="btn ghost" data-a="unlink">${T('unlink')}</button><button class="btn ghost" style="margin-top:8px" data-a="logout">${T('logout')}</button></div>`;
 }
 function viewModal() {
   if (modal.type === 'gift') return modal.reveal
@@ -218,8 +218,6 @@ function viewModal() {
     : `<div class="modal"><div class="card"><div class="giftbox ${modal.shake ? 'shake' : ''}">🎁</div><h3>${T('giftRecv')}</h3><p>${esc(S.partner.name)} 💞</p><div class="row"><button class="btn" data-a="opengift" data-v="${modal.id}">${T('open')}</button><button class="btn ghost" data-a="giftlater">${T('later')}</button></div></div></div>`;
   if (modal.type === 'ad') return `<div class="modal"><div class="card"><h3>📺 ${T('adTitle')}</h3><p>${T('adBody')}</p><small style="color:var(--muted);direction:ltr;display:block">ca-app-pub-3940256099942544/5224354917</small>
    <button class="btn" style="margin-top:12px" data-a="claim" ${adLeft > 0 ? 'disabled' : ''}>${adLeft > 0 ? T('adWait') + ' ' + adLeft : T('adClaim')}</button></div></div>`;
-  if (modal.type === 'pay') return `<div class="modal"><div class="card"><h3>💳 ${T('mockPay')}</h3><b style="font-size:22px">🪙 ${modal.coins} = ${modal.mad} ${T('mad')}</b><p class="sub">${T('mockNote')}</p>
-   <button class="btn" data-a="payok">${T('approve')}</button><button class="btn ghost" style="margin-top:8px" data-a="paycancel">${T('cancelPay')}</button></div></div>`;
   return '';
 }
 
@@ -365,7 +363,7 @@ const A = {
   async claim() { const k = modal.kind, pk = modal.pick; modal = null; await api('/stub/reward', { kind: k }); if (pk) await api('/sticker/unlock', { key: pk }); toast('✓'); },
   async pack(el) { const r = await api('/pay/create', { pack: el.dataset.v }); if (r.approveUrl) { localStorage.pendingOrder = r.orderId; location.href = r.approveUrl; return; }
     if (r.error) return toast('✗ ' + r.error);
-    if (r.orderId) { modal = { type: 'pay', orderId: r.orderId, coins: r.coins, mad: r.mad }; render(); } },
+    toast('✗'); },
   async payok() { const id = modal.orderId; modal = null; const r = await api('/pay/confirm', { orderId: id, approve: true }); if (!r.error) toast('🪙 ✓'); },
   paycancel() { modal = null; render(); },
   async gift(el) {
@@ -375,7 +373,7 @@ const A = {
     toast((STICKERS[el.dataset.v]) + ' ' + T('sentGiftTo') + (r.giftNote === 'badge' ? ' · ' + T('newBadge') : r.giftNote === 'freegift' ? ' · ' + T('freeEarned') : ''));
   },
   dismissnotice() { localStorage.noticeSeen = S.notice.ts; render(); },
-  async premium(el) { const r = await api('/premium/mock', { plan: el.dataset.v }); toast(r && r.error ? '✗' : '⭐ ✓'); },
+  async premium(el) { const r = await api('/pay/create', { plan: el.dataset.v }); if (r.approveUrl) { localStorage.pendingOrder = r.orderId; location.href = r.approveUrl; return; } toast('✗ ' + (r.error || '')); },
   async pushon() {
     try {
       const k = (await api('/push/key')).key; if (!k || !('serviceWorker' in navigator) || !('PushManager' in window)) return toast(T('pushNo'));
@@ -529,4 +527,4 @@ function liveRecv(d) {
   if (!LV.el) liveOpen(true, d.from); else if (LV.el.querySelector('#lvt')) LV.el.querySelector('#lvt').textContent = '✍️ ' + d.from;
   liveApply(d.ops); if (navigator.vibrate && d.ops.some((o) => o.t === 't')) navigator.vibrate(40);
   if (LV.auto) { clearTimeout(LV.idle); LV.idle = setTimeout(() => { if (LV.auto) liveClose(); }, 45000); }
-}
+    }
