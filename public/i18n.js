@@ -22,10 +22,10 @@ ar: {
   setWord: 'اكتب كلمة ليخمّنها شريكك', setWordBtn: 'تثبيت الكلمة', waitWord: 'شريكك يختار كلمة...', guessLetter: 'خمّن حرفًا', wordWas: 'الكلمة كانت', wrong: 'أخطاء',
   quizIntro: 'أجب عن نفسك ثم خمّن ما أجاب به شريكك', mineQ: 'إجابتي أنا', guessQ: 'تخمين إجابته', next: 'التالي', quizWait: 'بانتظار إنهاء شريكك', quizResult: 'النتيجة', youGuessed: 'خمّنتَ', heSaid: 'قال', correct: 'صحيح',
   undo: 'تراجع', wipe: 'مسح الكل',
-  shopTitle: 'المتجر', coins: 'عملات', buy: 'شراء', owned: 'مملوك', needCoins: 'لا تكفي العملات', coinPacks: 'حزم العملات', testPay: 'تجريبي: بدون دفع حقيقي',
+  shopTitle: 'المتجر', coins: 'عملات', buy: 'شراء', owned: 'مملوك', needCoins: 'لا تكفي العملات', coinPacks: 'حزم العملات', testPay: '',
   watchAd: 'شاهد إعلانًا مكافئًا', adPremium: 'وقت مميز 3 ساعات (بلا إعلانات + كل الملصقات)', adStickers: 'ملصقات إضافية لمدة 24 ساعة', premiumOn: 'الوقت المميز فعّال', leftTime: 'متبقٍ',
-  adTitle: 'إعلان تجريبي', adBody: 'هذا إعلان اختباري (AdMob test ID). لا يوجد دفع.', adWait: 'انتظر', adClaim: 'احصل على المكافأة', testBanner: 'إعلان بانر تجريبي', adSpace: 'مساحة إعلانية',
-  settings: 'الإعدادات', unlink: 'فك الربط', unlinkSure: 'فك الربط نهائيًا؟ يُحذف كل شيء مشترك.', save: 'حفظ', stubNote: 'نسخة تجريبية: الإعلانات والدفع وهمية.',
+  adTitle: 'إعلان', adBody: 'شاهد الإعلان لتحصل على المكافأة', adWait: 'انتظر', adClaim: 'احصل على المكافأة', testBanner: 'إعلان', adSpace: 'مساحة إعلانية',
+  settings: 'الإعدادات', unlink: 'فك الربط', unlinkSure: 'فك الربط نهائيًا؟ يُحذف كل شيء مشترك.', save: 'حفظ', stubNote: '',
   partnerWord: 'شريكك', husbandNote: '', inviteHint: 'يحتاج شريكك إلى تثبيت التطبيق وإنشاء حساب ليحصل على رمزه.', coinsEarned: '+20 عملة لاكتمال اليوم',
   catexpr: 'رسالة', catdua: 'دعاء', cattap: 'لمسة', catdaily: 'سؤال', catgame: 'لعبة',
 },
@@ -48,9 +48,9 @@ en: {
   setWord: 'Write a word for your partner to guess', setWordBtn: 'Lock word', waitWord: 'Your partner is choosing a word...', guessLetter: 'Guess a letter', wordWas: 'The word was', wrong: 'Misses',
   quizIntro: 'Answer about yourself, then guess your partner\'s answer', mineQ: 'My answer', guessQ: 'My guess for them', next: 'Next', quizWait: 'Waiting for your partner to finish', quizResult: 'Result', youGuessed: 'You guessed', heSaid: 'They said', correct: 'Correct',
   undo: 'Undo', wipe: 'Clear all',
-  shopTitle: 'Shop', coins: 'coins', buy: 'Buy', owned: 'Owned', needCoins: 'Not enough coins', coinPacks: 'Coin packs', testPay: 'Test only: no real payment',
+  shopTitle: 'Shop', coins: 'coins', buy: 'Buy', owned: 'Owned', needCoins: 'Not enough coins', coinPacks: 'Coin packs', testPay: '',
   watchAd: 'Watch a rewarded ad', adPremium: '3-hour premium (no ads + all stickers)', adStickers: 'Bonus stickers for 24 hours', premiumOn: 'Premium window active', leftTime: 'left',
-  adTitle: 'Test ad', adBody: 'This is a test ad (AdMob test ID). Nothing is charged.', adWait: 'Wait', adClaim: 'Claim reward', testBanner: 'Test banner ad', adSpace: 'Ad space',
+  adTitle: 'Ad', adBody: 'Watch the ad to get your reward', adWait: 'Wait', adClaim: 'Claim reward', testBanner: 'Ad', adSpace: 'Ad space',
   settings: 'Settings', unlink: 'Unlink', unlinkSure: 'Unlink for good? Everything shared is deleted.', save: 'Save', stubNote: 'Prototype: ads and payments are fake.',
   partnerWord: 'Your partner', inviteHint: 'Your partner needs to install the app and create an account to get their code.', coinsEarned: '+20 coins for a complete day',
   catexpr: 'Message', catdua: 'Dua', cattap: 'Tap', catdaily: 'Question', catgame: 'Game',
@@ -74,9 +74,9 @@ fr: {
   setWord: 'Écrivez un mot à deviner', setWordBtn: 'Valider le mot', waitWord: 'Votre partenaire choisit un mot...', guessLetter: 'Devinez une lettre', wordWas: 'Le mot était', wrong: 'Erreurs',
   quizIntro: 'Répondez pour vous, puis devinez la réponse de l\'autre', mineQ: 'Ma réponse', guessQ: 'Mon pari pour lui/elle', next: 'Suivant', quizWait: 'En attente que l\'autre termine', quizResult: 'Résultat', youGuessed: 'Vous avez deviné', heSaid: 'Réponse', correct: 'Correct',
   undo: 'Annuler', wipe: 'Tout effacer',
-  shopTitle: 'Boutique', coins: 'pièces', buy: 'Acheter', owned: 'Possédé', needCoins: 'Pas assez de pièces', coinPacks: 'Packs de pièces', testPay: 'Test : aucun vrai paiement',
+  shopTitle: 'Boutique', coins: 'pièces', buy: 'Acheter', owned: 'Possédé', needCoins: 'Pas assez de pièces', coinPacks: 'Packs de pièces', testPay: '',
   watchAd: 'Regarder une pub récompensée', adPremium: 'Premium 3 h (sans pub + tous les stickers)', adStickers: 'Stickers bonus pendant 24 h', premiumOn: 'Fenêtre premium active', leftTime: 'restant',
-  adTitle: 'Pub de test', adBody: 'Ceci est une pub de test (AdMob test ID). Rien n\'est facturé.', adWait: 'Patientez', adClaim: 'Récupérer la récompense', testBanner: 'Bannière de test', adSpace: 'Espace publicitaire',
+  adTitle: 'Pub', adBody: 'Regardez la pub pour recevoir votre récompense', adWait: 'Patientez', adClaim: 'Récupérer la récompense', testBanner: 'Pub', adSpace: 'Espace publicitaire',
   settings: 'Réglages', unlink: 'Délier', unlinkSure: 'Délier définitivement ? Tout le contenu partagé est supprimé.', save: 'Enregistrer', stubNote: 'Prototype : pubs et paiements factices.',
   partnerWord: 'Votre partenaire', inviteHint: 'Votre partenaire doit installer l\'app et créer un compte pour obtenir son code.', coinsEarned: '+20 pièces pour une journée complète',
   catexpr: 'Message', catdua: 'Dua', cattap: 'Geste', catdaily: 'Question', catgame: 'Jeu',
@@ -148,9 +148,9 @@ const FREE_GIFT_EVERY = 5, FREE_GIFT_MAX = 10, BADGE_STEPS = [1, 5, 10, 25, 50];
 const BADGE_ICONS = { 1: '🎁', 5: '🥉', 10: '🥈', 25: '🥇', 50: '💎' };
 const COIN_PACKS = [{ id: 'p10', coins: 10, mad: 10 }, { id: 'p30', coins: 30, mad: 25 }, { id: 'p60', coins: 60, mad: 45 }, { id: 'p100', coins: 100, mad: 70 }, { id: 'p250', coins: 250, mad: 150 }];
 const EXTRA = {
-  ar: { gifts: 'هدايا', giftsHint: 'كل هدية تكلّف عملات وتصل لشريكك فورًا', sendGift: 'إرسال', sentGiftTo: 'أُرسلت الهدية', mad: 'درهم', buyCoins: 'شراء عملات', mockPay: 'دفع تجريبي', mockNote: 'تجريبي: لا يوجد خصم حقيقي ولا بيانات بنكية', approve: 'موافقة (تجريبية)', payFailed: 'لم يكتمل الدفع', rewards: 'المكافآت', giftsSent: 'هدايا مرسلة', freeGiftCredits: 'هدايا مجانية متاحة', freeGiftRule: 'كل 5 هدايا مدفوعة ترسلها = هدية مجانية (حتى 10 عملات)', useFree: 'مجانًا', badges: 'الأوسمة', newBadge: 'وسام جديد!', freeEarned: 'ربحت هدية مجانية!', got: 'وصلتك هدية', extraStickers: 'ملصقات إضافية (إعلان أو وقت مميز)', cancelPay: 'إلغاء' },
-  en: { gifts: 'Gifts', giftsHint: 'Each gift costs coins and reaches your partner instantly', sendGift: 'Send', sentGiftTo: 'Gift sent', mad: 'MAD', buyCoins: 'Buy coins', mockPay: 'Mock payment', mockNote: 'Mock only: nothing is charged, no bank details', approve: 'Approve (mock)', payFailed: 'Payment not completed', rewards: 'Rewards', giftsSent: 'gifts sent', freeGiftCredits: 'free gifts available', freeGiftRule: 'Every 5 paid gifts you send earns 1 free gift (up to 10 coins)', useFree: 'Free', badges: 'Badges', newBadge: 'New badge!', freeEarned: 'You earned a free gift!', got: 'sent you a gift', extraStickers: 'Extra stickers (ad or premium window)', cancelPay: 'Cancel' },
-  fr: { gifts: 'Cadeaux', giftsHint: 'Chaque cadeau coûte des pièces et arrive tout de suite', sendGift: 'Envoyer', sentGiftTo: 'Cadeau envoyé', mad: 'MAD', buyCoins: 'Acheter des pièces', mockPay: 'Paiement fictif', mockNote: 'Fictif : rien n\'est débité, aucune donnée bancaire', approve: 'Approuver (fictif)', payFailed: 'Paiement non abouti', rewards: 'Récompenses', giftsSent: 'cadeaux envoyés', freeGiftCredits: 'cadeaux gratuits dispo', freeGiftRule: 'Tous les 5 cadeaux payants envoyés = 1 cadeau gratuit (jusqu\'à 10 pièces)', useFree: 'Gratuit', badges: 'Badges', newBadge: 'Nouveau badge !', freeEarned: 'Vous gagnez un cadeau gratuit !', got: 'vous a envoyé un cadeau', extraStickers: 'Stickers bonus (pub ou premium)', cancelPay: 'Annuler' },
+  ar: { gifts: 'هدايا', giftsHint: 'كل هدية تكلّف عملات وتصل لشريكك فورًا', sendGift: 'إرسال', sentGiftTo: 'أُرسلت الهدية', mad: 'درهم', buyCoins: 'شراء عملات', mockPay: '', mockNote: '', approve: 'موافقة', payFailed: 'لم يكتمل الدفع', rewards: 'المكافآت', giftsSent: 'هدايا مرسلة', freeGiftCredits: 'هدايا مجانية متاحة', freeGiftRule: 'كل 5 هدايا مدفوعة ترسلها = هدية مجانية (حتى 10 عملات)', useFree: 'مجانًا', badges: 'الأوسمة', newBadge: 'وسام جديد!', freeEarned: 'ربحت هدية مجانية!', got: 'وصلتك هدية', extraStickers: 'ملصقات إضافية (إعلان أو وقت مميز)', cancelPay: 'إلغاء' },
+  en: { gifts: 'Gifts', giftsHint: 'Each gift costs coins and reaches your partner instantly', sendGift: 'Send', sentGiftTo: 'Gift sent', mad: 'MAD', buyCoins: 'Buy coins', mockPay: '', mockNote: '', approve: 'Approve', payFailed: 'Payment not completed', rewards: 'Rewards', giftsSent: 'gifts sent', freeGiftCredits: 'free gifts available', freeGiftRule: 'Every 5 paid gifts you send earns 1 free gift (up to 10 coins)', useFree: 'Free', badges: 'Badges', newBadge: 'New badge!', freeEarned: 'You earned a free gift!', got: 'sent you a gift', extraStickers: 'Extra stickers (ad or premium window)', cancelPay: 'Cancel' },
+  fr: { gifts: 'Cadeaux', giftsHint: 'Chaque cadeau coûte des pièces et arrive tout de suite', sendGift: 'Envoyer', sentGiftTo: 'Cadeau envoyé', mad: 'MAD', buyCoins: 'Acheter des pièces', mockPay: '', mockNote: '', approve: 'Approuver', payFailed: 'Paiement non abouti', rewards: 'Récompenses', giftsSent: 'cadeaux envoyés', freeGiftCredits: 'cadeaux gratuits dispo', freeGiftRule: 'Tous les 5 cadeaux payants envoyés = 1 cadeau gratuit (jusqu\'à 10 pièces)', useFree: 'Gratuit', badges: 'Badges', newBadge: 'Nouveau badge !', freeEarned: 'Vous gagnez un cadeau gratuit !', got: 'vous a envoyé un cadeau', extraStickers: 'Stickers bonus (pub ou premium)', cancelPay: 'Annuler' },
 };
 for (const k in EXTRA) Object.assign(STR[k], EXTRA[k]);
 
