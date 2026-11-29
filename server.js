@@ -294,6 +294,7 @@ const FREE_GIFT_EVERY = 5; // every 5th paid gift sent earns 1 free-gift credit
 const BADGES = [1, 5, 10, 25, 50]; // gifts-sent milestones
 const COIN_PACKS = { p10: { coins: 10, mad: 10 }, p30: { coins: 30, mad: 25 }, p60: { coins: 60, mad: 45 }, p100: { coins: 100, mad: 70 }, p250: { coins: 250, mad: 150 } };
 const payments = require('./payments');
+const PLANS = { month: { days: 30, mad: 30, coins: 30 }, year: { days: 365, mad: 250, coins: 400 } }; // subscription price (MAD, charged in USD by PayPal) + bonus coins
 
 // ---------- state view ----------
 function meView(u) {
@@ -397,7 +398,7 @@ async function api(req, res, url) {
   if (p === '/api/admin/stats') { // owner only: ADMIN_EMAIL (comma-separated). Never returns password hashes, tokens or codes.
         const all = Object.values(db.users), t = now(), day = 86400000;
     const byDay = {}; for (const x of all) { const d = new Date(x.created || 0).toISOString().slice(0, 10); byDay[d] = (byDay[d] || 0) + 1; }
-    return json(res, 200, { stats: { users: all.length, pairs: Object.keys(db.pairs).length, paired: all.filter((x) => x.pairId).length, active24h: all.filter((x) => t - (x.lastSeen || 0) < day).length, active7d: all.filter((x) => t - (x.lastSeen || 0) < 7 * day).length, orders: Object.keys(db.orders || {}).length, signupsByDay: byDay, earnings: { mockOrdersPaid: Object.values(db.orders || {}).filter((o) => o.status === 'paid').length, mockMAD: Object.values(db.orders || {}).filter((o) => o.status === 'paid').reduce((n, o) => n + ((COIN_PACKS[o.packId] || {}).mad || 0), 0), ads: 'placeholder' }, notice: getNotice(), storage: store.kind },
+    return json(res, 200, { stats: { users: all.length, pairs: Object.keys(db.pairs).length, paired: all.filter((x) => x.pairId).length, active24h: all.filter((x) => t - (x.lastSeen || 0) < day).length, active7d: all.filter((x) => t - (x.lastSeen || 0) < 7 * day).length, orders: Object.keys(db.orders || {}).length, signupsByDay: byDay, earnings: { mockOrdersPaid: Object.values(db.orders || {}).filter((o) => o.status === 'paid').length, mockMAD: Object.values(db.orders || {}).filter((o) => o.status === 'paid').reduce((n, o) => n + (o.mad || (COIN_PACKS[o.packId] || {}).mad || 0), 0), ads: 'placeholder' }, notice: getNotice(), storage: store.kind },
       users: all.sort((a, b) => (b.created || 0) - (a.created || 0)).map((x) => ({ id: x.id, blocked: !!x.blocked, owner: x.id === db.ownerId, name: x.name, email: x.email, created: x.created, lastSeen: x.lastSeen, paired: !!x.pairId, lang: x.lang, coins: x.coins })) });
   }
   if (p === '/api/ver') return json(res, 200, { v: ver.get(u.id) || 0 });
@@ -436,12 +437,6 @@ async function api(req, res, url) {
   if (p === '/api/admin/broadcast') {
     const text = clean(b.text, 200); db.users[db.ownerId].notice = text ? { text, ts: now() } : null; save();
     Object.keys(db.users).forEach((id) => ping(id)); return json(res, 200, { ok: true });
-  }
-  if (p === '/api/premium/mock') { // MOCK subscription: no real payment
-    const plan = { month: { days: 30, mad: 30, bonus: 30 }, year: { days: 365, mad: 250, bonus: 400 } }[b.plan];
-    if (!plan) return json(res, 400, { error: 'plan' });
-    if (limited('prem' + u.id, 10, 86400000)) return json(res, 429, { error: 'rate' });
-    u.subUntil = Math.max(now(), u.subUntil || 0) + plan.days * 86400000; u.coins += plan.bonus; return done();
   }
   if (p === '/api/push/key') return json(res, 200, { key: webpush.publicKey() });
   if (p === '/api/push/sub') {
@@ -580,10 +575,11 @@ async function api(req, res, url) {
   // ----- shop / ads (STUBS) -----
   // ----- coin purchase through the provider abstraction (mock only) -----
   if (p === '/api/pay/create') {
-    const pack = COIN_PACKS[b.pack]; if (!pack) return json(res, 400, { error: 'invalid' });
+    const plan = b.plan ? PLANS[b.plan] : null; const pack = plan ? { mad: plan.mad, coins: plan.coins, desc: 'Premium ' + b.plan } : COIN_PACKS[b.pack]; if (!pack) return json(res, 400, { error: 'invalid' });
+    if (limited('payc' + u.id, 20, 3600000)) return json(res, 429, { error: 'rate' });
     const ref = rid(8); const baseUrl = (req.headers['x-forwarded-proto'] || 'http') + '://' + req.headers.host;
     let o; try { o = await payments.get().createOrder({ user: u, pack, baseUrl, ref }); } catch (e) { console.error(e.message); return json(res, 501, { error: 'payment_unavailable' }); }
-    db.orders = db.orders || {}; db.orders[o.orderId] = { ...o, uid: u.id, packId: b.pack, created: now() };
+    db.orders = db.orders || {}; db.orders[o.orderId] = { ...o, uid: u.id, packId: plan ? null : b.pack, plan: plan ? b.plan : null, mad: pack.mad, created: now() };
     save(); return json(res, 200, { ok: true, orderId: o.orderId, provider: o.provider, approveUrl: o.approveUrl || null, mad: pack.mad, coins: pack.coins });
   }
   if (p === '/api/pay/confirm') {
@@ -592,7 +588,9 @@ async function api(req, res, url) {
     o.status = 'processing'; // blocks double capture/credit while we await the provider
     let v; try { v = await payments.get(o.provider).verify({ order: o, input: b }); } catch (e) { console.error(e.message); v = { paid: false }; }
     if (!v.paid) { o.status = 'pending'; return json(res, 402, { error: 'not_paid' }); }
-    o.status = 'paid'; u.coins += COIN_PACKS[o.packId].coins; return done();
+    o.status = 'paid';
+    if (o.plan && PLANS[o.plan]) { u.subUntil = Math.max(now(), u.subUntil || 0) + PLANS[o.plan].days * 86400000; u.coins += PLANS[o.plan].coins; } else u.coins += COIN_PACKS[o.packId].coins;
+    return done();
   }
   if (p === '/api/stub/reward') { // client reports a (test) rewarded ad as watched. Real build: verify via AdMob SSV.
     if (limited('ad' + u.id, 12, 86400000)) return json(res, 429, { error: 'rate' });
