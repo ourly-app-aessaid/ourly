@@ -25,7 +25,18 @@ function connect() {
   window.es = new EventSource('/api/events?token=' + token);
   window.es.addEventListener('state', refresh);
   window.es.onopen = refresh;
+  window.es.onerror = () => { try { window.es.close(); } catch (e) {} window.es = null; setTimeout(connect, 2000); };
 }
+// Fallback for throttled/backgrounded phones: poll a tiny change counter every 3 s while visible, and resync on return.
+let lastV = -1;
+async function pollVer() {
+  if (!token || !S || document.hidden) return;
+  try { const r = await fetch('/api/ver', { headers: { Authorization: 'Bearer ' + token } }); if (r.status === 401) return refresh(); const j = await r.json(); if (j.v !== lastV) { const first = lastV === -1; lastV = j.v; if (!first) refresh(); } } catch (e) {}
+}
+setInterval(pollVer, 3000);
+function resync() { if (!token) return; if (window.es) { try { window.es.close(); } catch (e) {} window.es = null; } connect(); refresh(); }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) resync(); });
+window.addEventListener('online', resync); window.addEventListener('focus', resync);
 let lastItem = localStorage.lastItem || '';
 function notifyNew() {
   if (!S || !S.pair) return;
