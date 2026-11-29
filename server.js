@@ -705,7 +705,7 @@ const srv = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   try {
     if (url.pathname.startsWith('/api/')) return await api(req, res, url);
-    if (url.pathname === '/ar-cheriki.apk') { res.writeHead(302, { Location: 'https://github.com/ourly-app-aessaid/ourly/releases/download/v1.3/ar-cheriki.apk', 'Cache-Control': 'no-cache' }); return res.end(); }
+    if (url.pathname === '/ar-cheriki.apk') { res.writeHead(302, { Location: 'https://github.com/ourly-app-aessaid/ourly/releases/latest/download/ar-cheriki.apk', 'Cache-Control': 'no-cache' }); return res.end(); }
     if (url.pathname === '/ar-cheriki-old.apk') { if (!APK) { res.writeHead(404); return res.end(); } res.writeHead(200, { 'Content-Type': 'application/vnd.android.package-archive', 'Content-Disposition': 'attachment; filename="AR-Cheriki.apk"', 'Content-Length': APK.length, 'Cache-Control': 'no-cache' }); return res.end(APK); }
     if (url.pathname === '/' && url.search) { res.writeHead(302, { Location: '/app' + url.search }); return res.end(); } // old invite / payment-return links
     const ik = url.pathname.slice(1); if (ICONS[ik]) { res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=3600' }); return res.end(Buffer.from(ICONS[ik], 'base64')); }
