@@ -63,3 +63,5 @@ h1{margin:0;text-align:center}.sub{color:var(--muted);text-align:center;margin:0
 .badge{background:#fff3c9;color:#8a6200;border-radius:99px;padding:3px 10px;font-size:13px;font-weight:700}
 .back{background:none;color:var(--accent-2);font-weight:700;padding:6px 0;text-align:start}
 .cats{display:flex;gap:6px;justify-content:center;font-size:12px;flex-wrap:wrap}.cats span{padding:2px 8px;border-radius:99px;background:var(--bg);color:var(--muted)}.cats span.me{background:#ffe5ea;color:#c0415a}.cats span.both{background:#dff7ec;color:#1f8a5c}
+
+.lg{display:flex;gap:4px;direction:ltr}.lg button{padding:4px 8px;border-radius:99px;border:1.5px solid var(--line);background:#fff;font-size:12px;font-weight:700}.lg button.on{background:var(--gradient);color:#fff;border-color:transparent}
