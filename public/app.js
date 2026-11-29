@@ -28,6 +28,7 @@ function connect() {
   window.es.addEventListener('state', refresh);
   window.es.addEventListener('chat', (e) => { try { chatEvt(JSON.parse(e.data)); } catch (x) {} });
   window.es.addEventListener('typing', chTyping);
+  window.es.addEventListener('here', (e) => { try { toast('👋 ' + STR[lang].here.replace('{n}', JSON.parse(e.data).name)); } catch (x) {} });
   window.es.addEventListener('live', (e) => { try { liveRecv(JSON.parse(e.data)); } catch (x) {} });
   window.es.onopen = refresh;
   window.es.onerror = () => { try { window.es.close(); } catch (e) {} window.es = null; setTimeout(connect, 2000); };
@@ -207,6 +208,7 @@ function viewMe() {
   return `<div class="card"><h3>${T('myCode')}</h3><div class="code">${esc(S.me.code)}</div><p class="sub" style="margin:8px 0">${T('myCodeHint')}</p></div>
   <div class="card"><h3>🙂 ${T('pickAvatar')}</h3><div class="avgrid">${S.me.avatars.map((v) => `<button class="avp ${S.me.avatar === v ? 'on' : ''}" data-a="setavatar" data-v="${v}">${v}</button>`).join('')}</div></div>
    <button class="btn ghost small" style="margin-top:10px" data-a="invite">${T('inviteWa')}</button> ${S.me.pushOn ? `<button class="btn ghost small" data-a="pushoff">🔕 ${T('pushOff')}</button>` : `<button class="btn ghost small" data-a="pushon">🔔 ${T('pushOn')}</button>`}</div>
+  <div class="card"><label class="tg"><input type="checkbox" data-a="openpref" ${S.me.shareOpen ? 'checked' : ''}> <span>👋 ${T('openPref')}</span></label><p class="sub" style="margin:6px 0 0">${T('openPrefHint')}</p></div>
   <div class="card"><h3>${T('name')}</h3><div class="row"><input id="myname" value="${esc(S.me.name)}" maxlength="24"><button class="btn small" data-a="savename">${T('save')}</button></div>
    <h3 style="margin-top:12px">${T('language')}</h3><div class="chips">${['ar', 'en', 'fr'].map((c) => `<button class="chip ${L() === c ? 'on' : ''}" data-a="profilelang" data-v="${c}">${{ ar: 'العربية', en: 'English', fr: 'Français' }[c]}</button>`).join('')}</div>
    <h3 style="margin-top:12px">${T('iam')}</h3><div class="chips"><button class="chip ${S.me.gender === 'm' ? 'on' : ''}" data-a="profilegender" data-v="m">${T('male')}</button><button class="chip ${S.me.gender === 'f' ? 'on' : ''}" data-a="profilegender" data-v="f">${T('female')}</button></div></div>
@@ -216,8 +218,7 @@ function viewModal() {
   if (modal.type === 'gift') return modal.reveal
     ? `<div class="modal"><div class="card"><div class="giftbox pop">${STICKERS[modal.key] || '🎁'}</div><h3>${esc(pick(GIFT_NAMES[L()][modal.key] ? { ar: GIFT_NAMES.ar[modal.key], en: GIFT_NAMES.en[modal.key], fr: GIFT_NAMES.fr[modal.key] } : { ar: '', en: '', fr: '' }))}</h3><p>${esc(S.partner.name)} 💞</p><button class="btn" data-a="giftlater">✓</button></div></div>`
     : `<div class="modal"><div class="card"><div class="giftbox ${modal.shake ? 'shake' : ''}">🎁</div><h3>${T('giftRecv')}</h3><p>${esc(S.partner.name)} 💞</p><div class="row"><button class="btn" data-a="opengift" data-v="${modal.id}">${T('open')}</button><button class="btn ghost" data-a="giftlater">${T('later')}</button></div></div></div>`;
-  if (modal.type === 'ad') return `<div class="modal"><div class="card"><h3>📺 ${T('adTitle')}</h3><p>${T('adBody')}</p><small style="color:var(--muted);direction:ltr;display:block">ca-app-pub-3940256099942544/5224354917</small>
-   <button class="btn" style="margin-top:12px" data-a="claim" ${adLeft > 0 ? 'disabled' : ''}>${adLeft > 0 ? T('adWait') + ' ' + adLeft : T('adClaim')}</button></div></div>`;
+  if (modal.type === 'ad') return `<div class="modal"><div class="card"><h3>📺 ${T('adTitle')}</h3><p>${T('adBody')}</p>   <button class="btn" style="margin-top:12px" data-a="claim" ${adLeft > 0 ? 'disabled' : ''}>${adLeft > 0 ? T('adWait') + ' ' + adLeft : T('adClaim')}</button></div></div>`;
   return '';
 }
 
@@ -421,6 +422,7 @@ const A = {
       const r = await api('/push/sub', { sub: sub.toJSON() }); toast(r && r.error ? '✗' : '🔔 ✓');
     } catch (e) { toast(T('pushNo')); }
   },
+  openpref(el) { api('/openpref', { on: el.checked }); },
   async pushoff() { try { const reg = await navigator.serviceWorker.ready; const s = await reg.pushManager.getSubscription(); if (s) await s.unsubscribe(); } catch (e) {} await api('/push/off', {}); },
   giftlater() { if (modal && modal.id) localStorage.giftLater = modal.id; modal = null; render(); },
   opengift(el) {
@@ -576,4 +578,4 @@ function liveRecv(d) {
   if (!LV.el) liveOpen(true, d.from); else if (LV.el.querySelector('#lvt')) LV.el.querySelector('#lvt').textContent = '✍️ ' + d.from;
   liveApply(d.ops); if (navigator.vibrate && d.ops.some((o) => o.t === 't')) navigator.vibrate(40);
   if (LV.auto) { clearTimeout(LV.idle); LV.idle = setTimeout(() => { if (LV.auto) liveClose(); }, 45000); }
-}
+  }
