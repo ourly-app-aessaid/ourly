@@ -255,8 +255,11 @@ function ludoXY(p, t, pos) { return pos < 0 ? LUDO_BASE[p][t] : pos <= 50 ? LUDO
 function sLudo(s) {
   const me = myIdx(), cells = {};
   const put = (r, c, cls) => { const k = r + ',' + c; cells[k] = (cells[k] || '') + ' ' + cls; };
-  LUDO_TRACK.forEach(([r, c], i) => put(r, c, 'lt' + (LUDO_SAFE.includes(i) ? ' ls' : '') + (i === 0 ? ' s0' : i === 26 ? ' s1' : '')));
-  LUDO_LANE.forEach((l, p) => l.forEach(([r, c]) => put(r, c, 'll l' + p)));
+  for (let r = 0; r < 15; r++) for (let c = 0; c < 15; c++) { const q = r < 6 && c < 6 ? 'qr' : r < 6 && c > 8 ? 'qg' : r > 8 && c > 8 ? 'qy' : r > 8 && c < 6 ? 'qb' : ''; if (q) put(r, c, 'lq ' + q); }
+  const SC = { 0: 'sr', 13: 'sg', 26: 'sy', 39: 'sb' };
+  LUDO_TRACK.forEach(([r, c], i) => put(r, c, 'lt' + (LUDO_SAFE.includes(i) ? ' ls' : '') + (SC[i] ? ' ' + SC[i] : '')));
+  LUDO_LANE.forEach((l, p) => l.forEach(([r, c]) => put(r, c, 'll ' + (p ? 'sy' : 'sr'))));
+  for (let i = 1; i <= 5; i++) { put(i, 7, 'll sg'); put(14 - i, 7, 'll sb'); }
   LUDO_BASE.forEach((l, p) => l.forEach(([r, c]) => put(r, c, 'lb b' + p)));
   put(7, 7, 'lc');
   const toks = {};
