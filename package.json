@@ -1,0 +1,1 @@
+{ "name": "ourly-prototype", "version": "0.1.0", "private": true, "description": "Private two-person app for couples and close friends (placeholder name)", "main": "server.js", "scripts": { "start": "node server.js", "test": "node test/smoke.js && node test/paypal.test.js" }, "engines": { "node": ">=22.5" }, "dependencies": {} }
