@@ -1,6 +1,6 @@
 'use strict';
 // All user-facing text + content banks. Languages: ar (default, RTL), en, fr.
-window.APP_NAME = { ar: 'AR شريكي', en: 'AR شريكي', fr: 'AR شريكي' }; // PLACEHOLDER NAME
+window.APP_NAME = { ar: 'AR Cheriki', en: 'AR Cheriki', fr: 'AR Cheriki' }; // 
 
 const STR = {
 ar: {
