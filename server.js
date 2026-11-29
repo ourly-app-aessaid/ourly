@@ -47,9 +47,12 @@ function newCode() {
 // ---------- realtime (SSE) ----------
 const streams = new Map(); // uid -> Set(res)
 function online(uid) { return (streams.get(uid) || new Set()).size > 0; }
+const ver = new Map(); // uid -> change counter; clients poll /api/ver as a fallback when SSE is throttled
 function ping(uid, what = 'state') {
+  ver.set(uid, (ver.get(uid) || 0) + 1);
   for (const r of streams.get(uid) || []) r.write(`event: ${what}\ndata: ${now()}\n\n`);
 }
+setInterval(() => { for (const set of streams.values()) for (const r of set) { try { r.write(': hb\n\n'); } catch (e) {} } }, 15000).unref();
 function pingPair(pair) { pair.users.forEach((u) => ping(u)); }
 
 // ---------- pair helpers ----------
@@ -340,6 +343,7 @@ async function api(req, res, url) {
     return json(res, 200, { stats: { users: all.length, pairs: Object.keys(db.pairs).length, paired: all.filter((x) => x.pairId).length, active24h: all.filter((x) => t - (x.lastSeen || 0) < day).length, active7d: all.filter((x) => t - (x.lastSeen || 0) < 7 * day).length, orders: Object.keys(db.orders || {}).length, signupsByDay: byDay, storage: store.kind },
       users: all.sort((a, b) => (b.created || 0) - (a.created || 0)).map((x) => ({ name: x.name, email: x.email, created: x.created, lastSeen: x.lastSeen, paired: !!x.pairId, lang: x.lang, coins: x.coins })) });
   }
+  if (p === '/api/ver') return json(res, 200, { v: ver.get(u.id) || 0 });
   if (p === '/api/events') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
     res.write('retry: 2000\n\n');
