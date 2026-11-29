@@ -244,7 +244,7 @@ const GIFTS = { heart: 3, rose: 5, bear: 7, bunny: 7, cat: 7, penguin: 7, fox: 8
 const FREE_GIFT_MAX_PRICE = 10; // a free-gift credit can cover any gift up to this price
 const FREE_GIFT_EVERY = 5; // every 5th paid gift sent earns 1 free-gift credit
 const BADGES = [1, 5, 10, 25, 50]; // gifts-sent milestones
-const COIN_PACKS = { p10: { coins: 10, mad: 10 }, p30: { coins: 30, mad: 30 }, p100: { coins: 100, mad: 100 } }; // 1 coin = 1 MAD
+const COIN_PACKS = { p10: { coins: 10, mad: 10 }, p30: { coins: 30, mad: 25 }, p60: { coins: 60, mad: 45 }, p100: { coins: 100, mad: 70 }, p250: { coins: 250, mad: 150 } };
 const payments = require('./payments');
 
 // ---------- state view ----------
