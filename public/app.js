@@ -90,7 +90,7 @@ function sfx(k) {
   else if (k === 'win') { [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, f, 0.22, 'square', 0.12, i * 0.14)); }
   else if (k === 'pop') { tone(700, 1250, 0.09, 'sine', 0.22); tone(1250, 1250, 0.08, 'sine', 0.12, 0.09); }
 }
-document.addEventListener('pointerdown', () => sfxCtx(), { once: true });
+document.addEventListener('pointerdown', () => { sfxCtx(); if (inGameScreen() && !MU.paused && MU.ready && !MU.playing) { try { MU.p.playVideo(); } catch (e) {} } });
 function toast(t) { sfx('pop'); const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(timers.toast); timers.toast = setTimeout(() => el.classList.remove('on'), 3200); }
 
 // ----- wording helpers -----
@@ -439,7 +439,7 @@ const A = {
   },
   cancelreq() { api('/cancel', {}); }, accept() { api('/accept', {}); }, decline() { api('/decline', {}); },
   tab(el) { tab = el.dataset.v; screen = null; navPush(); render(); window.scrollTo(0, 0); },
-  mutoggle() { MU.paused = !MU.paused; localStorage.musicPaused = MU.paused ? '1' : '0'; if (MU.ready) { MU.paused ? MU.p.pauseVideo() : MU.p.playVideo(); } else muSync(); muBar(); },
+  mutoggle() { MU.paused = MU.playing ? true : false; localStorage.musicPaused = MU.paused ? '1' : '0'; if (MU.ready) { MU.paused ? MU.p.pauseVideo() : MU.p.playVideo(); } else muSync(); muBar(); },
   munext() { MU.paused = false; localStorage.musicPaused = '0'; muNext(1); },
   muprev() { MU.paused = false; localStorage.musicPaused = '0'; muNext(-1); },
   mulist() { MU.list = !MU.list; muBar(); },
@@ -649,4 +649,4 @@ function liveRecv(d) {
   if (!LV.el) liveOpen(true, d.from); else if (LV.el.querySelector('#lvt')) LV.el.querySelector('#lvt').textContent = '✍️ ' + d.from;
   liveApply(d.ops); if (navigator.vibrate && d.ops.some((o) => o.t === 't')) navigator.vibrate(40);
   if (LV.auto) { clearTimeout(LV.idle); LV.idle = setTimeout(() => { if (LV.auto) liveClose(); }, 45000); }
-}
+                                                                          }
