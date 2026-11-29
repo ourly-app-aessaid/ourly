@@ -23,6 +23,14 @@ process.on('SIGTERM', bye);
 process.on('SIGINT', bye);
 const rid = (n = 12) => crypto.randomBytes(n).toString('hex');
 const now = () => Date.now();
+function localDay(tz, t) { try { return new Intl.DateTimeFormat('en-CA', { timeZone: tz || 'Africa/Casablanca' }).format(new Date(t)); } catch (e) { return new Date(t).toISOString().slice(0, 10); } }
+function touchStreak(u, pair, pt) {
+  const d = localDay(u.tz, now()), y = localDay(u.tz, now() - 86400000);
+  u.opened = [d, ...(u.opened || []).filter((x) => x !== d)].slice(0, 3);
+  const st = pair.st || (pair.st = { count: 0, last: null });
+  if (st.last !== d && (pt.opened || []).includes(d)) { st.count = st.last === y ? st.count + 1 : 0; st.last = d; }
+  return (st.last === d || st.last === y) ? st.count : 0;
+}
 const today = () => new Date().toISOString().slice(0, 10);
 const dayNum = () => Math.floor(now() / 86400000);
 const sha = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
@@ -69,12 +77,6 @@ function mark(pair, uid, cat) {
   const a = activity(pair);
   if (!a[uid].includes(cat)) a[uid].push(cat);
   const both = pair.users.every((u) => a[u].length > 0);
-  const st = pair.streak || (pair.streak = { count: 0, last: null });
-  if (both && st.last !== today()) {
-    const y = new Date(now() - 86400000).toISOString().slice(0, 10);
-    st.count = st.last === y ? st.count + 1 : 1;
-    st.last = today();
-  }
   const u = db.users[uid];
   if (CATS.every((c) => a[uid].includes(c)) && u.rewardDay !== today()) { u.rewardDay = today(); u.coins += 20; }
 }
@@ -100,7 +102,7 @@ function c4win(b, p) {
 }
 function normCh(s) {
   return String(s || '').normalize('NFD').replace(/[\u064B-\u065F\u0670\u0300-\u036f]/g, '')
-    .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').toLowerCase();
+    .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/œ/gi, 'oe').replace(/æ/gi, 'ae').replace(/ß/g, 'ss').toLowerCase();
 }
 const INIT = {
   xo: () => ({ board: Array(9).fill(null), turn: 0, winner: null, score: [0, 0], starter: 0 }),
@@ -174,6 +176,9 @@ function gameAct(pair, uid, g, a) {
       if (s.phase !== 'set' || s.setter !== p) return fail('invalid');
       const w = [...normCh(a.word).replace(/\s+/g, '')];
       if (w.length < 2 || w.length > 14) return fail('length');
+      const isAr = (c) => /[\u0621-\u064A]/.test(c), isLat = (c) => /[a-z]/.test(c);
+      if (!(w.every(isAr) || w.every(isLat))) return fail('script'); // letters only, one alphabet
+      s.script = w.every(isAr) ? 'ar' : 'latin';
       s.word = w; s.phase = 'guess'; s.guessed = []; s.wrong = 0;
     } else if (a.do === 'guess') {
       if (s.phase !== 'guess' || s.setter === p) return fail('invalid');
@@ -239,7 +244,7 @@ function gameView(pair, uid) {
 const SUPPORTED_LANGS = ['ar', 'en', 'fr'];
 const PREMIUM_MS = 3 * 3600 * 1000;
 const FREE_STICKERS = ['heart', 'kiss', 'hug', 'moon'];
-const EXTRA_STICKERS = ['star', 'sparkle', 'sun', 'flower', 'bunny', 'cat']; // unlocked by rewarded ad (24h) or premium window
+const EXTRA_STICKERS = ['star', 'sparkle', 'sun', 'flower', 'bunny', 'cat', 'fire', 'rainbow', 'cloud', 'butterfly', 'ladybug', 'dove', 'swan', 'unicorn', 'dog', 'koala', 'lion', 'tiger', 'frog', 'chick', 'whale', 'dolphin', 'turtle', 'wink', 'blush', 'cry', 'laugh', 'cool', 'loveeyes', 'sleepy', 'pray', 'party', 'strong', 'clap', 'thumbs', 'peace', 'eyes', 'coffee', 'pizza', 'icecream', 'gift2', 'balloon', 'music', 'plane', 'palm', 'kaaba']; // unlocked by rewarded ad (24h) or premium window
 const GIFTS = { heart: 3, rose: 5, bear: 7, bunny: 7, cat: 7, penguin: 7, fox: 8, panda: 8, cake: 10, tulip: 6, bouquet: 12, perfume: 15, teddy: 15, belt: 20, necklace: 25, crown: 30, ring: 40 };
 Object.assign(GIFTS, {"sunflower": 4, "hibiscus": 4, "blossom": 3, "lily": 6, "chocolate": 4, "candy": 2, "icecream": 3, "cookie": 2, "donut": 3, "cupcake": 5, "gem": 30, "watch": 22, "lipstick": 12, "sunglasses": 9, "bag": 18, "loveletter": 4, "arrowheart": 6, "twohearts": 5, "giftheart": 8, "sparkheart": 6, "balloon": 3, "giftbox": 12, "toast": 10, "coffee": 4, "pizza": 6, "rainbow": 5, "unicorn": 14, "music": 3});
 const FREE_GIFT_MAX_PRICE = 10; // a free-gift credit can cover any gift up to this price
@@ -251,7 +256,7 @@ const payments = require('./payments');
 // ---------- state view ----------
 function meView(u) {
   return { id: u.id, email: u.email, name: u.name, gender: u.gender, lang: u.lang, tz: u.tz, code: u.code, coins: u.coins, gifts: u.gifts || 0, paidGifts: u.paidGifts || 0, freeGifts: u.freeGifts || 0, owned: [],
-    premiumUntil: u.premiumUntil || 0, bonusUntil: u.bonusUntil || 0, paired: !!u.pairId };
+    premiumUntil: u.premiumUntil || 0, stickers: u.stickers || [], stickerCredits: u.stickerCredits || 0, paired: !!u.pairId };
 }
 function stateFor(u) {
   const out = { now: now(), me: meView(u), incoming: null, outgoing: null, pair: null, partner: null };
@@ -264,8 +269,8 @@ function stateFor(u) {
     const both = pair.users.every((x) => dq.ans[x]);
     out.partner = { name: pt.name, gender: pt.gender, tz: pt.tz, lastSeen: pt.lastSeen || 0, online: online(pt.id) };
     out.pair = {
-      idx: pidx(pair, u.id), type: pair.type, streak: pair.streak && (pair.streak.last === d || pair.streak.last === new Date(now() - 86400000).toISOString().slice(0, 10)) ? pair.streak.count : 0,
-      streakToday: !!(pair.streak && pair.streak.last === d),
+      idx: pidx(pair, u.id), type: pair.type, streak: touchStreak(u, pair, pt),
+      streakToday: !!(pair.st && pair.st.last === localDay(u.tz, now())),
       meetAt: pair.meetAt || null, completeness: completeness(pair), cats: CATS,
       done: { me: a[u.id], partner: a[pt.id] },
       daily: { q: dq.q, mine: dq.ans[u.id] || null, answered: !!dq.ans[pt.id], both, theirs: both ? dq.ans[pt.id] : null },
@@ -405,8 +410,7 @@ async function api(req, res, url) {
     let key = clean(b.key, 20);
     let giftNote = null;
     if (kind === 'sticker') {
-      const prem = (u.premiumUntil || 0) > now(); const bonus = (u.bonusUntil || 0) > now();
-      if (!(FREE_STICKERS.includes(key) || ((prem || bonus) && EXTRA_STICKERS.includes(key)))) return json(res, 403, { error: 'locked' });
+      if (!(FREE_STICKERS.includes(key) || (u.stickers || []).includes(key))) return json(res, 403, { error: 'locked' });
     }
     if (kind === 'gift') {
       const price = GIFTS[key]; if (!price) return json(res, 400, { error: 'gift' });
@@ -457,9 +461,17 @@ async function api(req, res, url) {
   if (p === '/api/stub/reward') { // client reports a (test) rewarded ad as watched. Real build: verify via AdMob SSV.
     if (limited('ad' + u.id, 12, 86400000)) return json(res, 429, { error: 'rate' });
     if (b.kind === 'premium') u.premiumUntil = Math.max(now(), u.premiumUntil || 0) + PREMIUM_MS;
-    else if (b.kind === 'stickers') u.bonusUntil = now() + 24 * 3600 * 1000;
+    else if (b.kind === 'sticker') u.stickerCredits = (u.stickerCredits || 0) + 1;
     else return json(res, 400, { error: 'kind' });
     return done();
+  }
+  if (p === '/api/sticker/unlock') {
+    const key = clean(b.key, 20);
+    if (!EXTRA_STICKERS.includes(key)) return json(res, 400, { error: 'key' });
+    u.stickers = u.stickers || [];
+    if (u.stickers.includes(key)) return done();
+    if (!(u.stickerCredits > 0)) return json(res, 403, { error: 'nocredit' });
+    u.stickerCredits--; u.stickers.push(key); return done();
   }
   return json(res, 404, { error: 'nf' });
 }
