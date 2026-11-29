@@ -1,5 +1,5 @@
 'use strict';
-// AR شريكي - zero-dependency server: static files + JSON API + Server-Sent Events.
+// AR Cheriki - zero-dependency server: static files + JSON API + Server-Sent Events.
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -52,7 +52,7 @@ const NOTI = {
 function notifyUser(uid, kind, fromName) { // best effort, only when the user has no open app; text carries no message content
   const t = db.users[uid]; if (!t || !(t.push || []).length || online(uid)) return;
   const L2 = SUPPORTED_LANGS.includes(t.lang) ? t.lang : 'ar';
-  const payload = { title: 'AR شريكي', body: NOTI[kind][L2](fromName || ''), tag: kind };
+  const payload = { title: 'AR Cheriki', body: NOTI[kind][L2](fromName || ''), tag: kind };
   Promise.all(t.push.map((s) => webpush.send(s, payload).then((r) => [s, r]))).then((rs) => {
     const gone = rs.filter((x) => x[1] === 'gone').map((x) => x[0]);
     if (gone.length) { t.push = t.push.filter((s) => !gone.includes(s)); save(); }
@@ -561,10 +561,12 @@ async function api(req, res, url) {
 
 // ---------- static ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.png': 'image/png' };
+let ICONS = {}; try { ICONS = JSON.parse(fs.readFileSync(path.join(__dirname, 'icons.json'), 'utf8')); } catch (e) {}
 const srv = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   try {
     if (url.pathname.startsWith('/api/')) return await api(req, res, url);
+    const ik = url.pathname.slice(1); if (ICONS[ik]) { res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=3600' }); return res.end(Buffer.from(ICONS[ik], 'base64')); }
     let f = path.normalize(path.join(PUB, url.pathname === '/' ? 'index.html' : url.pathname === '/admin' ? 'admin.html' : url.pathname));
     if (!f.startsWith(PUB) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) f = path.join(PUB, 'index.html');
     res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
