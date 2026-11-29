@@ -28,6 +28,7 @@ function connect() {
   window.es.addEventListener('state', refresh);
   window.es.addEventListener('chat', (e) => { try { chatEvt(JSON.parse(e.data)); } catch (x) {} });
   window.es.addEventListener('typing', chTyping);
+  window.es.addEventListener('gamewait', () => { if (navigator.vibrate) navigator.vibrate([60, 40, 60]); });
   window.es.addEventListener('here', (e) => { try { toast('👋 ' + STR[lang].here.replace('{n}', JSON.parse(e.data).name)); } catch (x) {} });
   window.es.addEventListener('live', (e) => { try { liveRecv(JSON.parse(e.data)); } catch (x) {} });
   window.es.onopen = refresh;
@@ -146,7 +147,8 @@ function viewMain() {
   let body = screen ? viewScreen() : ({ home: viewHome, express: viewExpress, games: viewGames, shop: viewShop, me: viewMe }[tab])();
   const nav = `<div class="nav">${tabs.map(([k, i, t]) => k === 'chat' ? `<button data-a="chat" class="navchat"><i>💬</i>${T('chat')}<em class="chb" style="display:none"></em></button>` : `<button class="${tab === k && !screen ? 'on' : ''}" data-a="tab" data-v="${k}"><i>${i}</i>${T(t)}</button>`).join('')}</div>`;
   const ad = isPremium() ? '' : `<div class="ad">${T('adSpace')}</div>`;
-  return `<div class="top"><span class="logo">${APP_NAME[L()]}</span>${topLang()}<span class="badge">🪙 ${S.me.coins}</span></div><div class="main">${body}</div>${ad}${nav}${modal ? viewModal() : ''}`;
+  const wg = S.partner && S.partner.inGame && screen !== S.partner.inGame ? `<div class="invite">🎮 <span>${esc(STR[lang].gameWait.replace('{n}', S.partner.name).replace('{g}', T('g_' + S.partner.inGame)))}</span><button class="btn small" data-a="joingame" data-v="${S.partner.inGame}">${T('joinGame')}</button></div>` : '';
+  return `<div class="top"><span class="logo">${APP_NAME[L()]}</span>${topLang()}<span class="badge">🪙 ${S.me.coins}</span></div>${wg}<div class="main">${body}</div>${ad}${nav}${modal ? viewModal() : ''}`;
 }
 function ring(pct) {
   const r = 38, c = 2 * Math.PI * r;
@@ -422,6 +424,7 @@ const A = {
       const r = await api('/push/sub', { sub: sub.toJSON() }); toast(r && r.error ? '✗' : '🔔 ✓');
     } catch (e) { toast(T('pushNo')); }
   },
+  joingame(el) { tab = 'games'; screen = el.dataset.v; quiz.self = null; navPush(); render(); window.scrollTo(0, 0); },
   openpref(el) { api('/openpref', { on: el.checked }); },
   async pushoff() { try { const reg = await navigator.serviceWorker.ready; const s = await reg.pushManager.getSubscription(); if (s) await s.unsubscribe(); } catch (e) {} await api('/push/off', {}); },
   giftlater() { if (modal && modal.id) localStorage.giftLater = modal.id; modal = null; render(); },
@@ -454,11 +457,13 @@ document.addEventListener('click', (e) => { const el = e.target.closest('[data-a
 document.addEventListener('change', (e) => { if (e.target.id === 'meet' && e.target.value) api('/meet', { at: e.target.value }); });
 // Phone back button: every tab/screen change is a history entry, so Back goes to the previous page (or home), not out of the app.
 let _navKey = 'home|';
-function navPush() { const k = tab + '|' + (screen || ''); if (k === _navKey) return; _navKey = k; history.pushState({ t: tab, s: screen }, ''); }
+let _inGame = '';
+function syncIn() { const cur = GAMES.some((x) => x[0] === screen) ? screen : ''; if (cur !== _inGame) { _inGame = cur; if (token) api('/gamein', { game: cur }); } }
+function navPush() { const k = tab + '|' + (screen || ''); if (k === _navKey) return; _navKey = k; history.pushState({ t: tab, s: screen }, ''); syncIn(); }
 history.replaceState({ t: 'home', s: null }, '');
 window.addEventListener('popstate', (e) => {
   if (CH.el) chClose();
-  const st = e.state || { t: 'home', s: null }; tab = st.t; screen = st.s; _navKey = tab + '|' + (screen || ''); quiz.self = null;
+  const st = e.state || { t: 'home', s: null }; tab = st.t; screen = st.s; _navKey = tab + '|' + (screen || ''); quiz.self = null; syncIn();
   if (modal && modal.type !== 'ad') modal = null;
   if (S) render(); window.scrollTo(0, 0);
 });
@@ -579,4 +584,4 @@ function liveRecv(d) {
   if (!LV.el) liveOpen(true, d.from); else if (LV.el.querySelector('#lvt')) LV.el.querySelector('#lvt').textContent = '✍️ ' + d.from;
   liveApply(d.ops); if (navigator.vibrate && d.ops.some((o) => o.t === 't')) navigator.vibrate(40);
   if (LV.auto) { clearTimeout(LV.idle); LV.idle = setTimeout(() => { if (LV.auto) liveClose(); }, 45000); }
-}
+      }
