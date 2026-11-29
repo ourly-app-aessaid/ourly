@@ -60,15 +60,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   ok((await call(B, '/send', { kind: 'sticker', key: 'star' })).ok, 'ad credit unlocks ONE sticker');
   ok((await call(B, '/send', { kind: 'sticker', key: 'fire' })).error === 'locked', 'other stickers stay locked');
   // coins, mock payment, gifts, rewards
-  let st = await call(B, '/state'); ok(st.me.coins === 10, 'new user has 10 welcome coins');
+  let st = await call(B, '/state'); ok(st.me.coins === 15, 'welcome 10 + daily reward 5');
   ok((await call(B, '/send', { kind: 'gift', key: 'ring' })).error === 'coins', 'gift refused without coins');
   const o = await call(B, '/pay/create', { pack: 'p30' });
   ok((await call(B, '/pay/confirm', { orderId: o.orderId })).error === 'not_paid', 'coins NOT credited without provider confirmation');
-  ok((await call(B, '/pay/confirm', { orderId: o.orderId, approve: true })).state.me.coins === 40, 'mock payment credits 30 coins');
+  ok((await call(B, '/pay/confirm', { orderId: o.orderId, approve: true })).state.me.coins === 45, 'mock payment credits 30 coins');
   ok((await call(B, '/pay/confirm', { orderId: o.orderId, approve: true })).error, 'order cannot be confirmed twice');
   ok((await call(P, '/pay/confirm', { orderId: o.orderId, approve: true })).error, 'other user cannot confirm my order');
   let g; for (let i = 0; i < 5; i++) g = await call(B, '/send', { kind: 'gift', key: 'heart' });
-  st = await call(B, '/state'); ok(st.me.coins === 25 && st.me.gifts === 5 && st.me.freeGifts === 1, '5 paid gifts: coins deducted, free gift credit earned');
+  st = await call(B, '/state'); ok(st.me.coins === 30 && st.me.gifts === 5 && st.me.freeGifts === 1, '5 paid gifts: coins deducted, free gift credit earned');
   ok(g.giftNote === 'freegift', 'client told about free gift');
   ok((await call(B, '/send', { kind: 'gift', key: 'ring', free: true })).error, 'free credit cannot cover a 40-coin gift');
   ok((await call(B, '/send', { kind: 'gift', key: 'rose', free: true })).ok && (await call(B, '/state')).me.freeGifts === 0, 'free gift credit used');
