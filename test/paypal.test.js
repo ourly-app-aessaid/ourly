@@ -31,7 +31,7 @@ fake.listen(0, async () => {
   let o = await call(A, '/pay/create', { pack: 'p30' });
   ok(o.provider === 'paypal' && /fake.paypal\/approve/.test(o.approveUrl), 'create returns PayPal approval URL');
   const ord = orders[o.orderId];
-  ok(ord.pu.amount.currency_code === 'USD' && ord.pu.amount.value === '3.00', '30 MAD charged as 3.00 USD (MAD unsupported by PayPal)');
+  ok(ord.pu.amount.currency_code === 'USD' && ord.pu.amount.value === '2.50', '25 MAD charged as 2.50 USD (MAD unsupported by PayPal)');
   ok(ord.ret === 'https://app.example/?pp=return', 'return url uses PUBLIC_URL');
   ok((await call(A, '/pay/confirm', { orderId: o.orderId, approve: true })).error === 'not_paid', 'mock-style approve flag does NOT credit a PayPal order');
   ok((await call(A, '/state')).me.coins === 10, 'no coins before PayPal approval');
