@@ -579,6 +579,14 @@ async function api(req, res, url) {
     const pid = pt.id; if (ops.length) { liveTo(pid, { from: u.name, ops }); if (!online(pid) && (u.liveNotiAt || 0) < now() - 60000) { u.liveNotiAt = now(); notifyUser(pid, 'live', u.name); } }
     return json(res, 200, { ok: true, online: online(pid) });
   }
+  if (p === '/api/notify/poll') { // native Android background check: new partner chat messages / expressions since the cursor. Generic text only, no message content.
+    const T = { ar: { chat: 'رسالة جديدة', item: 'أرسل لك شيئًا 💌' }, en: { chat: 'New message', item: 'Sent you something 💌' }, fr: { chat: 'Nouveau message', item: 'Vous a envoyé quelque chose 💌' } }[u.lang] || { chat: 'New message', item: 'Sent you something 💌' };
+    const chat = (pair.chat || []).filter((m) => m.by !== u.id), inbox = (pair.inbox || []).filter((m) => m.from !== u.id);
+    const c = chat.length ? chat[chat.length - 1].n : 0, i = inbox.length ? inbox[inbox.length - 1].id : '';
+    const qc = url.searchParams.get('c'), qi = url.searchParams.get('i'); const ev = [];
+    if (qc !== null && qc !== '' && Number(qc) >= 0) { if (c > Number(qc)) ev.push({ id: 'c' + c, title: pt.name, text: T.chat }); const k = inbox.findIndex((m) => m.id === qi); const fresh = qi ? (k >= 0 ? inbox.slice(k + 1) : inbox.slice(-1)) : []; if (fresh.length) ev.push({ id: 'i' + fresh[fresh.length - 1].id, title: pt.name, text: T.item }); }
+    return json(res, 200, { c, i, ev });
+  }
   if (p === '/api/chat/list') { // last 100 messages (voice audio is fetched on demand), plus read marks
     const c = pair.chat || []; const seen = pair.chatSeen || {};
     return json(res, 200, { items: c.slice(-100).map((m) => ({ n: m.n, by: m.by === u.id ? 'me' : 'pt', ts: m.ts, k: m.k, t: m.t, s: m.s, dur: m.dur, v: m.k === 'voice' ? !!m.d : undefined })), partnerSeen: seen[pt.id] || 0, mySeen: seen[u.id] || 0, last: c.length ? c[c.length - 1].n : 0 });
