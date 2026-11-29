@@ -241,6 +241,7 @@ const PREMIUM_MS = 3 * 3600 * 1000;
 const FREE_STICKERS = ['heart', 'kiss', 'hug', 'moon'];
 const EXTRA_STICKERS = ['star', 'sparkle', 'sun', 'flower', 'bunny', 'cat']; // unlocked by rewarded ad (24h) or premium window
 const GIFTS = { heart: 3, rose: 5, bear: 7, bunny: 7, cat: 7, penguin: 7, fox: 8, panda: 8, cake: 10, tulip: 6, bouquet: 12, perfume: 15, teddy: 15, belt: 20, necklace: 25, crown: 30, ring: 40 };
+Object.assign(GIFTS, {"sunflower": 4, "hibiscus": 4, "blossom": 3, "lily": 6, "chocolate": 4, "candy": 2, "icecream": 3, "cookie": 2, "donut": 3, "cupcake": 5, "gem": 30, "watch": 22, "lipstick": 12, "sunglasses": 9, "bag": 18, "loveletter": 4, "arrowheart": 6, "twohearts": 5, "giftheart": 8, "sparkheart": 6, "balloon": 3, "giftbox": 12, "toast": 10, "coffee": 4, "pizza": 6, "rainbow": 5, "unicorn": 14, "music": 3});
 const FREE_GIFT_MAX_PRICE = 10; // a free-gift credit can cover any gift up to this price
 const FREE_GIFT_EVERY = 5; // every 5th paid gift sent earns 1 free-gift credit
 const BADGES = [1, 5, 10, 25, 50]; // gifts-sent milestones
