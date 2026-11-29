@@ -91,7 +91,7 @@ function sfx(k) {
   else if (k === 'pop') { tone(700, 1250, 0.09, 'sine', 0.22); tone(1250, 1250, 0.08, 'sine', 0.12, 0.09); }
 }
 document.addEventListener('pointerdown', () => { sfxCtx(); if (inGameScreen() && !MU.paused && MU.ready && !MU.playing) { try { MU.p.playVideo(); } catch (e) {} } });
-function toast(t) { sfx('pop'); const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(timers.toast); timers.toast = setTimeout(() => el.classList.remove('on'), 3200); }
+function toast(t) { sfx('pop'); if (window.AndroidApp) try { AndroidApp.vibrate(40); } catch (e) {} const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(timers.toast); timers.toast = setTimeout(() => el.classList.remove('on'), 3200); }
 
 // ----- wording helpers -----
 function partnerTerm() { return TERM(L(), S.partner.gender, S.pair.type); }
@@ -134,7 +134,7 @@ function render() {
   for (const id in keep) { const e = document.getElementById(id); if (e && !e.dataset.nokeep) e.value = keep[id]; }
   if (focusId) { const e = document.getElementById(focusId); if (e) { e.focus(); try { e.setSelectionRange(...sel); } catch (x) {} } }
   if (screen === 'draw') setupCanvas();
-  muSync();
+  muSync(); nativeSync();
   window.pulseHome = false;
   chBadge();
   scheduleGameTimers();
@@ -251,10 +251,15 @@ function delUI() {
   if (!window.delOpen) return `<button class="btn ghost" style="margin-top:8px;color:#c0392b" data-a="delopen">🗑️ ${t[0]}</button>`;
   return `<div style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px"><p class="sub">${t[1]}</p><input id="delpw" type="password" autocomplete="current-password" data-nokeep="1" placeholder="${T('password')}"><p id="delerr" style="color:#d33;margin:6px 0"></p><button class="btn" style="background:#c0392b" data-a="delgo">${t[2]}</button> <button class="btn ghost" data-a="delopen">${t[3]}</button></div>`;
 }
+// ----- native Android shell bridge (only exists inside the Android app) -----
+function nativeSync() { if (window.AndroidApp) try { AndroidApp.setToken(token || ''); AndroidApp.setLang(L()); } catch (e) {} }
+const NATT = { ar: ['🔒 قفل التطبيق (بصمة أو رمز الهاتف)', 'عند فتح التطبيق يطلب بصمتك أو رمز قفل الهاتف.'], en: ['🔒 App lock (fingerprint or phone PIN)', 'Asks for your fingerprint or phone lock when you open the app.'], fr: ["🔒 Verrouillage de l'app (empreinte ou code)", "Demande votre empreinte ou le code du téléphone à l'ouverture."] };
+function nativeCard() { if (!window.AndroidApp) return ''; let on = false; try { on = AndroidApp.lockEnabled(); } catch (e) {} const t = NATT[L()]; return `<div class="card"><label class="tg"><input type="checkbox" data-a="applock" ${on ? 'checked' : ''}> <span>${t[0]}</span></label><p class="sub" style="margin:6px 0 0">${t[1]}</p></div>`; }
 function viewMe() {
   return `<div class="card"><h3>${T('myCode')}</h3><div class="code">${esc(S.me.code)}</div><p class="sub" style="margin:8px 0">${T('myCodeHint')}</p></div>
   <div class="card"><h3>🙂 ${T('pickAvatar')}</h3><div class="avgrid">${S.me.avatars.map((v) => `<button class="avp ${S.me.avatar === v ? 'on' : ''}" data-a="setavatar" data-v="${v}">${v}</button>`).join('')}</div></div>
    <button class="btn ghost small" style="margin-top:10px" data-a="invite">${T('inviteWa')}</button> ${S.me.pushOn ? `<button class="btn ghost small" data-a="pushoff">🔕 ${T('pushOff')}</button>` : `<button class="btn ghost small" data-a="pushon">🔔 ${T('pushOn')}</button>`}</div>
+  ${nativeCard()}
   <div class="card"><label class="tg"><input type="checkbox" data-a="openpref" ${S.me.shareOpen ? 'checked' : ''}> <span>👋 ${T('openPref')}</span></label><p class="sub" style="margin:6px 0 0">${T('openPrefHint')}</p></div>
   <div class="card"><h3>${T('name')}</h3><div class="row"><input id="myname" value="${esc(S.me.name)}" maxlength="24"><button class="btn small" data-a="savename">${T('save')}</button></div>
    <h3 style="margin-top:12px">${T('language')}</h3><div class="chips">${['ar', 'en', 'fr'].map((c) => `<button class="chip ${L() === c ? 'on' : ''}" data-a="profilelang" data-v="${c}">${{ ar: 'العربية', en: 'English', fr: 'Français' }[c]}</button>`).join('')}</div>
@@ -437,6 +442,7 @@ const A = {
     const r = await rawPost('/reset/confirm', { email: $('#em').value, code: $('#rc').value, password: $('#pw').value });
     if (r.ok) { authMode = 'login'; authErr = ''; authInfo = STR[lang].resetDone; } else { authInfo = ''; authErr = STR[lang]['e_' + r.error] || r.error; } render();
   },
+  applock(el) { try { AndroidApp.setLock(el.checked); } catch (e) {} },
   delopen() { window.delOpen = !window.delOpen; render(); },
   async delgo() { const r = await rawPost('/account/delete', { email: S.me.email, password: $('#delpw').value }); if (r.ok) { window.delOpen = false; localStorage.removeItem('token'); token = ''; S = null; if (window.es) { window.es.close(); window.es = null; } render(); toast(DELT[L()][4]); } else $('#delerr').textContent = r.error === 'owner' ? '✗ owner' : T('e_' + (r.error || 'net')); },
   async logout() { await api('/logout', {}); localStorage.removeItem('token'); token = ''; S = null; if (window.es) { window.es.close(); window.es = null; } lastItem = ''; render(); },
@@ -514,6 +520,7 @@ const A = {
   invite() {
     const url = location.origin + '/app?code=' + encodeURIComponent(S.me.code);
     const msg = { ar: `انضم إليّ في تطبيق AR Cheriki 💞 رمزي: ${S.me.code}\n${url}`, en: `Join me on AR Cheriki 💞 My code: ${S.me.code}\n${url}`, fr: `Rejoins-moi sur AR Cheriki 💞 Mon code : ${S.me.code}\n${url}` }[L()];
+    if (window.AndroidApp && AndroidApp.share) { AndroidApp.share(msg); return; }
     window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
   },
   setavatar(el) { api('/avatar', { v: el.dataset.v }); },
@@ -660,4 +667,4 @@ function liveRecv(d) {
   if (!LV.el) liveOpen(true, d.from); else if (LV.el.querySelector('#lvt')) LV.el.querySelector('#lvt').textContent = '✍️ ' + d.from;
   liveApply(d.ops); if (navigator.vibrate && d.ops.some((o) => o.t === 't')) navigator.vibrate(40);
   if (LV.auto) { clearTimeout(LV.idle); LV.idle = setTimeout(() => { if (LV.auto) liveClose(); }, 45000); }
-    }
+                                                                           }
