@@ -1,7 +1,7 @@
 'use strict';
 let S = null, tab = 'home', screen = null, token = localStorage.token || '';
 const _qc = new URLSearchParams(location.search).get('code'); if (_qc) { sessionStorage.invcode = _qc.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12); history.replaceState(null, '', location.pathname); }
-const avHtml = (img, g) => (img ? `<img src="${img}" alt="">` : g === 'f' ? '👩' : '👨');
+const avHtml = (v, g) => (v || (g === 'f' ? '👩' : '👨'));
 let lang = localStorage.lang || 'ar', gender = 'm', relation = 'couple', modal = null, errMsg = '';
 let quiz = { self: null }, draw = { color: '#ff7a8a', w: 5, cur: null }, adLeft = 0, timers = {};
 const $ = (s) => document.querySelector(s);
@@ -26,6 +26,7 @@ function connect() {
   if (!token || window.es) return;
   window.es = new EventSource('/api/events?token=' + token);
   window.es.addEventListener('state', refresh);
+  window.es.addEventListener('live', (e) => { try { liveRecv(JSON.parse(e.data)); } catch (x) {} });
   window.es.onopen = refresh;
   window.es.onerror = () => { try { window.es.close(); } catch (e) {} window.es = null; setTimeout(connect, 2000); };
 }
@@ -43,6 +44,8 @@ let lastItem = localStorage.lastItem || '';
 function notifyNew() {
   if (!S || !S.pair) return;
   const inb = S.pair.inbox; const m = inb[inb.length - 1];
+  const g = [...inb].reverse().find((x) => !x.mine && x.kind === 'gift' && !x.opened);
+  if (g && !modal && localStorage.giftLater !== g.id) modal = { type: 'gift', id: g.id, key: g.key };
   if (m && !m.mine && m.id !== lastItem) {
     if (lastItem) { toast(itemText(m)); if (navigator.vibrate) navigator.vibrate(m.kind === 'tap' ? [80, 60, 80] : 60); window.pulseHome = true; }
     lastItem = m.id; localStorage.lastItem = m.id;
@@ -58,6 +61,7 @@ function ctxFor(toMe) { // who receives
   return { term: TERM(L(), toMe ? S.me.gender : S.partner.gender, S.pair.type), f: recvF, from: sendF };
 }
 function itemText(m) {
+  if (m.kind === 'gift' && !m.mine && !m.opened) return '🎁 ' + T('giftRecv');
   const c = ctxFor(!m.mine);
   if (m.kind === 'miss') return MISS[L()][m.key](c);
   if (m.kind === 'dua') { const d = DUAS[m.key]; return d.ar(c); }
@@ -74,7 +78,6 @@ function ago(ts) {
 }
 const isPremium = () => S.me.premiumUntil > Date.now() || S.me.subUntil > Date.now();
 const isSub = () => S.me.subUntil > Date.now();
-let ALB = null;
 const isBonus = () => S.me.bonusUntil > Date.now();
 const canUse = (id) => FREE_STICKERS.includes(id) || (S.me.stickers || []).includes(id) || (isSub() && EXTRA_STICKERS.includes(id));
 
@@ -161,14 +164,14 @@ function viewHome() {
   const seen = P.online ? `<span class="dot"></span>${T('online')}` : `<span class="dot off"></span>${P.lastSeen ? T('lastSeen') + ' ' + ago(P.lastSeen) : T('never')}`;
   const cats = pr.cats.map((c) => { const me = pr.done.me.includes(c), pa = pr.done.partner.includes(c); return `<span class="${me && pa ? 'both' : me ? 'me' : ''}">${me ? '✓' : '○'}${pa ? '✓' : '○'} ${T('cat' + c)}</span>`; }).join('');
   const dq = pr.daily;
-  return `${S.notice && localStorage.noticeSeen != S.notice.ts ? `<div class="card" style="border:2px solid var(--accent-2)"><b>📢 ${esc(S.notice.text)}</b><button class="btn ghost small" style="margin-top:8px" data-a="dismissnotice">✓</button></div>` : ''}${pr.photo ? `<img class="couple" src="${pr.photo}" alt="">` : ''}<div class="card hero"><div class="avatar">${avHtml(P.avatar, P.gender)}</div><div><b>${esc(P.name)}</b><small>${partnerTerm().replace(/^(my|mon|ma) /, '')}</small><small>${seen}</small></div></div>
+  return `${S.notice && localStorage.noticeSeen != S.notice.ts ? `<div class="card" style="border:2px solid var(--accent-2)"><b>📢 ${esc(S.notice.text)}</b><button class="btn ghost small" style="margin-top:8px" data-a="dismissnotice">✓</button></div>` : ''}<div class="banner"><span>${avHtml(S.me.avatar, S.me.gender)}</span><i>❤️</i><span>${avHtml(P.avatar, P.gender)}</span></div><div class="card hero"><div class="avatar">${avHtml(P.avatar, P.gender)}</div><div><b>${esc(P.name)}</b><small>${partnerTerm().replace(/^(my|mon|ma) /, '')}</small><small>${seen}</small></div></div>
   <div class="card"><h3>🕒 ${T('localTime')}</h3><div class="clocks"><div class="clock"><small>${T('you')} · ${fmtDay(S.me.tz)}</small><b>${fmtTime(S.me.tz)}</b></div><div class="clock"><small>${esc(P.name)} · ${fmtDay(P.tz)}</small><b>${fmtTime(P.tz)}</b></div></div></div>
   <div class="card"><div class="row"><div class="stat"><div class="n">🔥 ${pr.streak}</div><small>${T('streak')}</small></div><div class="stat">${ring(pr.completeness)}<small>${T('badge')}</small></div></div><div class="cats" style="margin-top:8px">${cats}</div></div>
   <button class="btn big ${window.pulseHome ? 'pulse' : ''}" data-a="tap">${T('thinking')}</button>
   ${last ? `<div class="card ${window.pulseHome ? 'pulse' : ''}"><h3>${T('lastMsg')} · ${ago(last.ts)}</h3><div class="${last.kind === 'sticker' || last.kind === 'gift' ? 'big-emoji' : ''}" style="line-height:1.7">${esc(itemText(last))}</div></div>` : ''}
   <button class="card" style="text-align:start" data-a="screen" data-v="daily"><h3>❓ ${T('daily')}</h3><b>${esc(pick({ ar: DAILY_Q[dq.q][0], en: DAILY_Q[dq.q][1], fr: DAILY_Q[dq.q][2] }))}</b><div class="sub" style="text-align:start;margin-top:4px">${dq.both ? '✅ ' + T('dailyBoth') + ' · 🪙 ' + T('dailyReward') : dq.mine ? '⏳ ' + T('dailyWait') : dq.answered ? '💬 ' + esc(P.name) + ' ✓' : ''}</div></button>
   ${countdown()}
-  <button class="card" style="text-align:start" data-a="album"><h3>🖼️ ${T('g_album')}</h3><div class="sub">${T('albumHint')}</div></button>`;
+  <button class="card" style="text-align:start" data-a="live"><h3>✍️ ${T('liveTitle')}</h3><div class="sub">${T('liveHint')}</div></button>`;
 }
 function viewExpress() {
   const c = ctxFor(false);
@@ -199,8 +202,7 @@ function viewShop() {
 }
 function viewMe() {
   return `<div class="card"><h3>${T('myCode')}</h3><div class="code">${esc(S.me.code)}</div><p class="sub" style="margin:8px 0">${T('myCodeHint')}</p></div>
-  <div class="card"><h3>📷 ${T('photos')}</h3><div class="row" style="align-items:center"><div class="avatar" style="background:#eee;width:56px;height:56px;flex:none">${avHtml(S.me.avatar, S.me.gender)}</div><button class="btn ghost small" data-a="pickphoto" data-v="me">${T('myPhoto')}</button>${S.me.avatar ? `<button class="btn ghost small" data-a="delphoto" data-v="me">✕</button>` : ''}</div>
-   ${S.pair ? `<div style="margin-top:10px">${S.pair.photo ? `<img class="couple" src="${S.pair.photo}" alt="">` : ''}<div class="row"><button class="btn ghost small" data-a="pickphoto" data-v="couple">${T('couplePhoto')}</button>${S.pair.photo ? `<button class="btn ghost small" data-a="delphoto" data-v="couple">✕</button>` : ''}</div></div>` : ''}
+  <div class="card"><h3>🙂 ${T('pickAvatar')}</h3><div class="avgrid">${S.me.avatars.map((v) => `<button class="avp ${S.me.avatar === v ? 'on' : ''}" data-a="setavatar" data-v="${v}">${v}</button>`).join('')}</div></div>
    <button class="btn ghost small" style="margin-top:10px" data-a="invite">${T('inviteWa')}</button> ${S.me.pushOn ? `<button class="btn ghost small" data-a="pushoff">🔕 ${T('pushOff')}</button>` : `<button class="btn ghost small" data-a="pushon">🔔 ${T('pushOn')}</button>`}</div>
   <div class="card"><h3>${T('name')}</h3><div class="row"><input id="myname" value="${esc(S.me.name)}" maxlength="24"><button class="btn small" data-a="savename">${T('save')}</button></div>
    <h3 style="margin-top:12px">${T('language')}</h3><div class="chips">${['ar', 'en', 'fr'].map((c) => `<button class="chip ${L() === c ? 'on' : ''}" data-a="profilelang" data-v="${c}">${{ ar: 'العربية', en: 'English', fr: 'Français' }[c]}</button>`).join('')}</div>
@@ -208,6 +210,9 @@ function viewMe() {
   <div class="card"><p class="sub" dir="ltr">${T('account')}: ${esc(S.me.email)}</p><p class="sub">🔒 ${T('private')}</p><p class="sub">${T('stubNote')}</p><button class="btn ghost" data-a="unlink">${T('unlink')}</button><button class="btn ghost" style="margin-top:8px" data-a="logout">${T('logout')}</button></div>`;
 }
 function viewModal() {
+  if (modal.type === 'gift') return modal.reveal
+    ? `<div class="modal"><div class="card"><div class="giftbox pop">${STICKERS[modal.key] || '🎁'}</div><h3>${esc(pick(GIFT_NAMES[L()][modal.key] ? { ar: GIFT_NAMES.ar[modal.key], en: GIFT_NAMES.en[modal.key], fr: GIFT_NAMES.fr[modal.key] } : { ar: '', en: '', fr: '' }))}</h3><p>${esc(S.partner.name)} 💞</p><button class="btn" data-a="giftlater">✓</button></div></div>`
+    : `<div class="modal"><div class="card"><div class="giftbox ${modal.shake ? 'shake' : ''}">🎁</div><h3>${T('giftRecv')}</h3><p>${esc(S.partner.name)} 💞</p><div class="row"><button class="btn" data-a="opengift" data-v="${modal.id}">${T('open')}</button><button class="btn ghost" data-a="giftlater">${T('later')}</button></div></div></div>`;
   if (modal.type === 'ad') return `<div class="modal"><div class="card"><h3>📺 ${T('adTitle')}</h3><p>${T('adBody')}</p><small style="color:var(--muted);direction:ltr;display:block">ca-app-pub-3940256099942544/5224354917</small>
    <button class="btn" style="margin-top:12px" data-a="claim" ${adLeft > 0 ? 'disabled' : ''}>${adLeft > 0 ? T('adWait') + ' ' + adLeft : T('adClaim')}</button></div></div>`;
   if (modal.type === 'pay') return `<div class="modal"><div class="card"><h3>💳 ${T('mockPay')}</h3><b style="font-size:22px">🪙 ${modal.coins} = ${modal.mad} ${T('mad')}</b><p class="sub">${T('mockNote')}</p>
@@ -216,16 +221,9 @@ function viewModal() {
 }
 
 // ----- screens -----
-async function loadAlbum() { try { const r = await fetch('/api/album', { headers: { Authorization: 'Bearer ' + token } }); ALB = (await r.json()).items || []; } catch (e) { ALB = []; } render(); }
-function sAlbum() {
-  let h = `<div class="card"><button class="btn" data-a="pickphoto" data-v="album">📷 ${T('addPhoto')}</button></div>`;
-  if (!ALB) return h + `<p class="sub">…</p>`;
-  if (!ALB.length) return h + `<p class="sub">${T('albumEmpty')}</p>`;
-  return h + ALB.map((x) => `<div class="card"><img class="couple" style="margin:0 0 8px" src="${x.data}" alt=""><small>${ago(x.ts)}</small>${x.mine ? ` <button class="btn ghost small" data-a="delalbum" data-v="${x.id}">✕</button>` : ''}</div>`).join('');
-}
 function viewScreen() {
   const back = `<button class="back" data-a="screen" data-v="">${L() === 'ar' ? '→' : '←'} ${T('back')}</button>`;
-  const g = S.pair.games; const f = { daily: sDaily, xo: sXO, rps: sRPS, c4: sC4, memory: sMem, word: sWord, quiz: sQuiz, draw: sDraw, album: sAlbum }[screen];
+  const g = S.pair.games; const f = { daily: sDaily, xo: sXO, rps: sRPS, c4: sC4, memory: sMem, word: sWord, quiz: sQuiz, draw: sDraw }[screen];
   return back + (screen === 'daily' ? '' : `<h1 style="font-size:22px">${T('g_' + screen)}</h1>`) + f(g[screen]);
 }
 const myIdx = () => S.pair.idx;
@@ -374,8 +372,6 @@ const A = {
     toast((STICKERS[el.dataset.v]) + ' ' + T('sentGiftTo') + (r.giftNote === 'badge' ? ' · ' + T('newBadge') : r.giftNote === 'freegift' ? ' · ' + T('freeEarned') : ''));
   },
   dismissnotice() { localStorage.noticeSeen = S.notice.ts; render(); },
-  async album() { screen = 'album'; ALB = null; render(); await loadAlbum(); },
-  async delalbum(el) { await api('/album', { del: el.dataset.v }); await loadAlbum(); },
   async premium(el) { const r = await api('/premium/mock', { plan: el.dataset.v }); toast(r && r.error ? '✗' : '⭐ ✓'); },
   async pushon() {
     try {
@@ -387,28 +383,19 @@ const A = {
     } catch (e) { toast(T('pushNo')); }
   },
   async pushoff() { try { const reg = await navigator.serviceWorker.ready; const s = await reg.pushManager.getSubscription(); if (s) await s.unsubscribe(); } catch (e) {} await api('/push/off', {}); },
+  giftlater() { if (modal && modal.id) localStorage.giftLater = modal.id; modal = null; render(); },
+  opengift(el) {
+    const id = el.dataset.v; const m = S.pair.inbox.find((x) => x.id === id); if (!m) return;
+    modal = { type: 'gift', id, key: m.key, shake: true }; render();
+    setTimeout(async () => { await api('/gift/open', { id }); modal = { type: 'gift', id, key: m.key, reveal: true }; render(); }, 1100);
+  },
+  live() { liveOpen(false); },
   invite() {
     const url = location.origin + '/?code=' + encodeURIComponent(S.me.code);
     const msg = { ar: `انضم إليّ في تطبيق AR شريكي 💞 رمزي: ${S.me.code}\n${url}`, en: `Join me on AR شريكي 💞 My code: ${S.me.code}\n${url}`, fr: `Rejoins-moi sur AR شريكي 💞 Mon code : ${S.me.code}\n${url}` }[L()];
     window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
   },
-  pickphoto(el) {
-    const kind = el.dataset.v, side = kind === 'me' ? 192 : 720, q = kind === 'me' ? 0.8 : 0.72;
-    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
-    inp.onchange = () => {
-      const f = inp.files[0]; if (!f) return;
-      const img = new Image(); img.onload = async () => {
-        const c = document.createElement('canvas'); let w = img.width, h = img.height, sx = 0, sy = 0;
-        if (kind === 'me') { const m = Math.min(w, h); sx = (w - m) / 2; sy = (h - m) / 2; w = h = m; c.width = c.height = side; c.getContext('2d').drawImage(img, sx, sy, m, m, 0, 0, side, side); }
-        else { const k = Math.min(1, side / Math.max(w, h)); c.width = Math.round(w * k); c.height = Math.round(h * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); }
-        const data = c.toDataURL('image/jpeg', q); URL.revokeObjectURL(img.src);
-        const r = kind === 'album' ? await api('/album', { data }) : await api('/photo', { kind, data }); toast(r && r.error ? '✗' : '✓'); if (kind === 'album') await loadAlbum();
-      };
-      img.onerror = () => toast('✗'); img.src = URL.createObjectURL(f);
-    };
-    inp.click();
-  },
-  async delphoto(el) { await api('/photo', { kind: el.dataset.v, data: '' }); },
+  setavatar(el) { api('/avatar', { v: el.dataset.v }); },
   savename() { api('/profile', { name: $('#myname').value }); },
   profilelang(el) { lang = el.dataset.v; localStorage.lang = lang; api('/profile', { lang }); },
   profilegender(el) { api('/profile', { gender: el.dataset.v }); },
@@ -431,3 +418,43 @@ if (token) { connect(); refresh(); } else render();
   history.replaceState(null, '', '/');
   if (pp === 'return' && token && q.get('token')) { const r = await api('/pay/confirm', { orderId: q.get('token') }); toast(r.error ? '✗ ' + (r.error === 'not_paid' ? T('payFailed') : r.error) : '🪙 ✓'); }
 })();
+
+// ----- live write/draw overlay (strokes relayed in real time; nothing is stored) -----
+const LV = { el: null, cv: null, ctx: null, color: '#e0457b', w: 5, buf: [], timer: null, auto: false, idle: null, text: false };
+function liveApply(ops) {
+  const x = LV.ctx, W = LV.cv.width, H = LV.cv.height;
+  for (const o of ops) {
+    if (o.t === 'clear') x.clearRect(0, 0, W, H);
+    else if (o.t === 's') { x.strokeStyle = o.c; x.lineWidth = o.w; x.lineCap = x.lineJoin = 'round'; x.beginPath(); o.p.forEach((q, i) => (i ? x.lineTo(q[0] * W, q[1] * H) : x.moveTo(q[0] * W, q[1] * H))); if (o.p.length === 1) x.lineTo(o.p[0][0] * W + 0.1, o.p[0][1] * H); x.stroke(); }
+    else if (o.t === 't') { x.fillStyle = o.c; x.font = 'bold ' + o.z + 'px system-ui, sans-serif'; x.textAlign = 'center'; x.fillText(o.s, o.x * W, o.y * H); }
+  }
+}
+function liveFlush() { if (!LV.buf.length) return; const ops = LV.buf; LV.buf = []; fetch('/api/live', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ ops }) }).catch(() => {}); }
+function liveSend(op) { LV.buf.push(op); if (!LV.timer) LV.timer = setTimeout(() => { LV.timer = null; liveFlush(); }, 60); }
+function liveClose() { if (LV.el) { LV.el.remove(); LV.el = null; clearTimeout(LV.idle); } }
+function liveOpen(auto, from) {
+  if (LV.el) return; LV.auto = auto;
+  const el = document.createElement('div'); el.id = 'liveov';
+  const cols = ['#e0457b', '#7c4dff', '#1e88e5', '#2e9d57', '#f5a623', '#222222'];
+  el.innerHTML = `<div class="lv-box"><div class="lv-bar"><b id="lvt">✍️ ${esc(from || (S.partner && S.partner.name) || '')}</b><span>${cols.map((c) => `<i class="lv-c" data-c="${c}" style="background:${c}"></i>`).join('')}</span><button class="lv-b" id="lvtx">T</button><button class="lv-b" id="lvcl">🧹</button><button class="lv-b" id="lvx">✕</button></div><canvas width="360" height="480"></canvas></div>`;
+  document.body.appendChild(el); LV.el = el; LV.cv = el.querySelector('canvas'); LV.ctx = LV.cv.getContext('2d'); LV.text = false;
+  const pos = (e) => { const r = LV.cv.getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))]; };
+  let cur = null;
+  LV.cv.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); LV.auto = false; clearTimeout(LV.idle); const p = pos(e);
+    if (LV.text) { const s = prompt(T('writeText')); LV.text = false; el.querySelector('#lvtx').classList.remove('on'); if (s) { const o = { t: 't', x: p[0], y: p[1], s: s.slice(0, 40), c: LV.color, z: 28 }; liveApply([o]); liveSend(o); } return; }
+    LV.cv.setPointerCapture(e.pointerId); cur = { c: LV.color, w: LV.w, p: [p] };
+  });
+  LV.cv.addEventListener('pointermove', (e) => { if (!cur) return; e.preventDefault(); const p = pos(e), last = cur.p[cur.p.length - 1]; const seg = { t: 's', c: cur.c, w: cur.w, p: [last, p] }; cur.p.push(p); liveApply([seg]); liveSend(seg); });
+  const end = () => { if (cur && cur.p.length === 1) { const dot = { t: 's', c: cur.c, w: cur.w, p: [cur.p[0]] }; liveApply([dot]); liveSend(dot); } cur = null; };
+  LV.cv.addEventListener('pointerup', end); LV.cv.addEventListener('pointercancel', end);
+  el.querySelectorAll('.lv-c').forEach((c) => c.addEventListener('click', () => { LV.color = c.dataset.c; el.querySelectorAll('.lv-c').forEach((x) => x.classList.toggle('on', x === c)); }));
+  el.querySelector('#lvtx').addEventListener('click', (e) => { LV.text = !LV.text; e.currentTarget.classList.toggle('on', LV.text); });
+  el.querySelector('#lvcl').addEventListener('click', () => { liveApply([{ t: 'clear' }]); liveSend({ t: 'clear' }); });
+  el.querySelector('#lvx').addEventListener('click', liveClose);
+}
+function liveRecv(d) {
+  if (!LV.el) liveOpen(true, d.from); else if (LV.el.querySelector('#lvt')) LV.el.querySelector('#lvt').textContent = '✍️ ' + d.from;
+  liveApply(d.ops); if (navigator.vibrate && d.ops.some((o) => o.t === 't')) navigator.vibrate(40);
+  if (LV.auto) { clearTimeout(LV.idle); LV.idle = setTimeout(() => { if (LV.auto) liveClose(); }, 45000); }
+                                             }
