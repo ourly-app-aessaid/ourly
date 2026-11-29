@@ -310,7 +310,7 @@ function gameView(pair, uid) {
 
 // ---------- content tables used server-side ----------
 const SUPPORTED_LANGS = ['ar', 'en', 'fr'];
-const PREMIUM_MS = 3 * 3600 * 1000;
+const PREMIUM_MS = 1 * 3600 * 1000;
 const DAILY_REWARD = 5;
 const FREE_STICKERS = ['heart', 'kiss', 'hug', 'moon'];
 const EXTRA_STICKERS = ['star', 'sparkle', 'sun', 'flower', 'bunny', 'cat', 'fire', 'rainbow', 'cloud', 'butterfly', 'ladybug', 'dove', 'swan', 'unicorn', 'dog', 'koala', 'lion', 'tiger', 'frog', 'chick', 'whale', 'dolphin', 'turtle', 'wink', 'blush', 'cry', 'laugh', 'cool', 'loveeyes', 'sleepy', 'pray', 'party', 'strong', 'clap', 'thumbs', 'peace', 'eyes', 'coffee', 'pizza', 'icecream', 'gift2', 'balloon', 'music', 'plane', 'palm', 'kaaba']; // unlocked by rewarded ad (24h) or premium window
