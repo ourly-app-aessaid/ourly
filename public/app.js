@@ -72,7 +72,7 @@ function ago(ts) {
 }
 const isPremium = () => S.me.premiumUntil > Date.now();
 const isBonus = () => S.me.bonusUntil > Date.now();
-const canUse = (id) => FREE_STICKERS.includes(id) || ((isPremium() || isBonus()) && EXTRA_STICKERS.includes(id));
+const canUse = (id) => FREE_STICKERS.includes(id) || (S.me.stickers || []).includes(id);
 
 // ----- render -----
 function render() {
@@ -170,7 +170,7 @@ function viewExpress() {
   const miss = MISS[L()].map((f, i) => `<button class="msg" data-a="send" data-k="miss" data-v="${i}">${esc(f(c))}</button>`).join('');
   const duas = DUAS.map((d, i) => `<button class="msg dua" data-a="send" data-k="dua" data-v="${i}"><span lang="ar" dir="rtl">${esc(d.ar(c))}</span>${L() !== 'ar' ? `<small>${esc(d[L()])}</small>` : ''}</button>`).join('');
   const allSt = [...FREE_STICKERS, ...EXTRA_STICKERS];
-  const st = allSt.map((id) => `<button class="st ${canUse(id) ? '' : 'lock'}" data-a="${canUse(id) ? 'send' : 'gotoshop'}" data-k="sticker" data-v="${id}">${STICKERS[id]}</button>`).join('');
+  const st = allSt.map((id) => `<button class="st ${canUse(id) ? '' : 'lock'}" data-a="${canUse(id) ? 'send' : 'stlock'}" data-k="sticker" data-v="${id}">${STICKERS[id]}</button>`).join('');
   return `<div class="card"><h3>💕 ${T('miss')}</h3>${miss}</div><div class="card"><h3>🤲 ${T('duas')}</h3>${duas}</div><div class="card"><h3>🌹 ${T('stickers')}</h3><div class="stickers">${st}</div><p class="sub" style="margin:8px 0 0;font-size:12px">${T('extraStickers')}</p></div>`;
 }
 const GAMES = [['xo', '❌⭕'], ['rps', '✊'], ['c4', '🔴'], ['memory', '🃏'], ['word', '🔤'], ['quiz', '💭'], ['draw', '🎨']];
@@ -188,7 +188,7 @@ function viewShop() {
    <p class="sub" style="font-size:12px;margin:0">${T('freeGiftRule')} (${toFree}/${FREE_GIFT_EVERY})</p></div>`;
   for (const g in GIFT_GROUPS) h += `<div class="card"><h3>${pick(GIFT_GROUP_NAMES[g])}</h3><div class="shop-grid">${GIFT_GROUPS[g].map((id) => `<div class="item"><i>${STICKERS[id]}</i><small>${GIFT_NAMES[L()][id]}</small><button class="btn small" data-a="gift" data-v="${id}">🪙 ${GIFTS[id]}</button>${m.freeGifts > 0 && GIFTS[id] <= FREE_GIFT_MAX ? `<button class="btn ghost small" data-a="gift" data-v="${id}" data-free="1">${T('useFree')}</button>` : ''}</div>`).join('')}</div></div>`;
   h += `<div class="card"><h3>📺 ${T('watchAd')}</h3>${isPremium() ? `<p class="badge">⭐ ${T('premiumOn')} · ${Math.ceil(left / 60000)} ${T('minutes')} ${T('leftTime')}</p>` : ''}${isBonus() ? `<p class="badge">🌼 ${T('adStickers')}</p>` : ''}
-   <button class="msg" data-a="ad" data-v="premium">⭐ ${T('adPremium')}</button><button class="msg" data-a="ad" data-v="stickers">🌼 ${T('adStickers')}</button></div>`;
+   <button class="msg" data-a="ad" data-v="premium">⭐ ${T('adPremium')}</button><button class="msg" </div>`;
   return h;
 }
 function viewMe() {
@@ -251,11 +251,11 @@ function sMem(s) {
 const ALPHA = { ar: 'ابتثجحخدذرزسشصضطظعغفقكلمنهوي', en: 'abcdefghijklmnopqrstuvwxyz', fr: 'abcdefghijklmnopqrstuvwxyz' };
 function sWord(s) {
   const me = myIdx(); const hearts = '❤️'.repeat(6 - s.wrong) + '💔'.repeat(s.wrong);
-  if (s.phase === 'set') return s.setter === me ? `<div class="card"><h3>${T('setWord')}</h3><input id="wd" maxlength="14" autocomplete="off" data-nokeep="1"><button class="btn" style="margin-top:10px" data-a="setword">${T('setWordBtn')}</button></div>${scoreLine(s)}` : `<div class="status">⏳ ${T('waitWord')}</div>${scoreLine(s)}`;
-  const word = `<div class="word">${s.letters.map((c) => `<span>${c || ''}</span>`).join('')}</div>`;
+  if (s.phase === 'set') return s.setter === me ? `<div class="card"><h3>${T('setWord')}</h3><input id="wd" dir="auto" maxlength="14" autocomplete="off" autocapitalize="off" data-nokeep="1"><button class="btn" style="margin-top:10px" data-a="setword">${T('setWordBtn')}</button></div>${scoreLine(s)}` : `<div class="status">⏳ ${T('waitWord')}</div>${scoreLine(s)}`;
+  const word = `<div class="word" style="direction:${s.script === 'ar' ? 'rtl' : 'ltr'}">${s.letters.map((c) => `<span>${c || ''}</span>`).join('')}</div>`;
   if (s.phase === 'done') return `${word}<div class="status">${hearts}</div><div class="status" style="font-size:20px">${s.win ? (s.setter === me ? T('lose') : T('win')) : (s.setter === me ? T('win') : T('lose'))}</div><div class="score">${T('wordWas')}: <b>${s.letters.join('')}</b></div>${scoreLine(s)}<button class="btn" data-a="game" data-g="word" data-do="next">${T('again')}</button>`;
   const guesser = s.setter !== me;
-  const kb = guesser ? `<div class="kb">${[...ALPHA[L()]].map((c) => `<button data-a="game" data-g="word" data-do="guess" data-ch="${c}" ${s.guessed.includes(c) ? 'disabled' : ''}>${c}</button>`).join('')}</div>` : '';
+  const kb = guesser ? `<div class="kb" style="direction:${s.script === 'ar' ? 'rtl' : 'ltr'}">${[...(s.script === 'ar' ? ALPHA.ar : ALPHA.en)].map((c) => `<button data-a="game" data-g="word" data-do="guess" data-ch="${c}" ${s.guessed.includes(c) ? 'disabled' : ''}>${c}</button>`).join('')}</div>` : '';
   return `${word}<div class="status">${hearts}</div>${guesser ? `<div class="status">${T('guessLetter')}</div>${kb}` : `<div class="status">⏳ ${esc(S.partner.name)}…</div><div class="score">${s.guessed.join(' ')}</div>`}${scoreLine(s)}`;
 }
 function sQuiz(s) {
@@ -328,6 +328,11 @@ const A = {
   screen(el) { screen = el.dataset.v || null; quiz.self = null; render(); window.scrollTo(0, 0); },
   async tap() { if (navigator.vibrate) navigator.vibrate(40); await api('/send', { kind: 'tap' }); toast(T('thinkingSent')); },
   async send(el) { const r = await api('/send', { kind: el.dataset.k, key: el.dataset.v }); if (!r.error) toast('✓ ' + T('sentOk')); },
+  async stlock(el) {
+    const k = el.dataset.v;
+    if (S.me.stickerCredits > 0) { const r = await api('/sticker/unlock', { key: k }); if (r && !r.error) toast('✓ ' + STICKERS[k]); return; }
+    modal = { type: 'ad', kind: 'sticker', pick: k }; adLeft = 5; render(); const t = setInterval(() => { adLeft--; if (adLeft <= 0) clearInterval(t); render(); }, 1000);
+  },
   gotoshop() { tab = 'shop'; render(); },
   dailysend() { api('/daily', { text: $('#dans').value }); },
   game(el) { const d = el.dataset; const b = { game: d.g }; if (d.i !== undefined) b.i = +d.i; if (d.col !== undefined) b.col = +d.col; if (d.c !== undefined) b.c = +d.c; if (d.do) b.do = d.do; if (d.ch) b.ch = d.ch; api('/game', b); },
@@ -340,7 +345,7 @@ const A = {
   color(el) { draw.color = el.dataset.v; document.querySelectorAll('.pal button').forEach((b) => b.classList.toggle('on', b.dataset.v === draw.color)); },
   clearmeet() { api('/meet', { at: null }); },
   ad(el) { modal = { type: 'ad', kind: el.dataset.v }; adLeft = 5; render(); const t = setInterval(() => { adLeft--; if (adLeft <= 0) clearInterval(t); render(); }, 1000); },
-  async claim() { const k = modal.kind; modal = null; await api('/stub/reward', { kind: k }); toast('✓'); },
+  async claim() { const k = modal.kind, pk = modal.pick; modal = null; await api('/stub/reward', { kind: k }); if (pk) await api('/sticker/unlock', { key: pk }); toast('✓'); },
   async pack(el) { const r = await api('/pay/create', { pack: el.dataset.v }); if (r.approveUrl) { localStorage.pendingOrder = r.orderId; location.href = r.approveUrl; return; }
     if (r.error) return toast('✗ ' + r.error);
     if (r.orderId) { modal = { type: 'pay', orderId: r.orderId, coins: r.coins, mad: r.mad }; render(); } },
