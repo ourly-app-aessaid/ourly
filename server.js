@@ -243,6 +243,7 @@ function gameView(pair, uid) {
 // ---------- content tables used server-side ----------
 const SUPPORTED_LANGS = ['ar', 'en', 'fr'];
 const PREMIUM_MS = 3 * 3600 * 1000;
+const DAILY_REWARD = 5;
 const FREE_STICKERS = ['heart', 'kiss', 'hug', 'moon'];
 const EXTRA_STICKERS = ['star', 'sparkle', 'sun', 'flower', 'bunny', 'cat', 'fire', 'rainbow', 'cloud', 'butterfly', 'ladybug', 'dove', 'swan', 'unicorn', 'dog', 'koala', 'lion', 'tiger', 'frog', 'chick', 'whale', 'dolphin', 'turtle', 'wink', 'blush', 'cry', 'laugh', 'cool', 'loveeyes', 'sleepy', 'pray', 'party', 'strong', 'clap', 'thumbs', 'peace', 'eyes', 'coffee', 'pizza', 'icecream', 'gift2', 'balloon', 'music', 'plane', 'palm', 'kaaba']; // unlocked by rewarded ad (24h) or premium window
 const GIFTS = { heart: 3, rose: 5, bear: 7, bunny: 7, cat: 7, penguin: 7, fox: 8, panda: 8, cake: 10, tulip: 6, bouquet: 12, perfume: 15, teddy: 15, belt: 20, necklace: 25, crown: 30, ring: 40 };
@@ -255,7 +256,7 @@ const payments = require('./payments');
 
 // ---------- state view ----------
 function meView(u) {
-  return { id: u.id, email: u.email, name: u.name, gender: u.gender, lang: u.lang, tz: u.tz, code: u.code, coins: u.coins, gifts: u.gifts || 0, paidGifts: u.paidGifts || 0, freeGifts: u.freeGifts || 0, owned: [],
+  return { avatar: u.avatar || '', id: u.id, email: u.email, name: u.name, gender: u.gender, lang: u.lang, tz: u.tz, code: u.code, coins: u.coins, gifts: u.gifts || 0, paidGifts: u.paidGifts || 0, freeGifts: u.freeGifts || 0, owned: [],
     premiumUntil: u.premiumUntil || 0, stickers: u.stickers || [], stickerCredits: u.stickerCredits || 0, paired: !!u.pairId };
 }
 function stateFor(u) {
@@ -267,11 +268,11 @@ function stateFor(u) {
     const pt = partnerOf(pair, u.id); const a = activity(pair); const d = today();
     const dq = (pair.daily = pair.daily && pair.daily.date === d ? pair.daily : { date: d, q: dayNum() % 14, ans: {} });
     const both = pair.users.every((x) => dq.ans[x]);
-    out.partner = { name: pt.name, gender: pt.gender, tz: pt.tz, lastSeen: pt.lastSeen || 0, online: online(pt.id) };
+    out.partner = { avatar: pt.avatar || '', name: pt.name, gender: pt.gender, tz: pt.tz, lastSeen: pt.lastSeen || 0, online: online(pt.id) };
     out.pair = {
       idx: pidx(pair, u.id), type: pair.type, streak: touchStreak(u, pair, pt),
       streakToday: !!(pair.st && pair.st.last === localDay(u.tz, now())),
-      meetAt: pair.meetAt || null, completeness: completeness(pair), cats: CATS,
+      photo: pair.photo || '', meetAt: pair.meetAt || null, completeness: completeness(pair), cats: CATS,
       done: { me: a[u.id], partner: a[pt.id] },
       daily: { q: dq.q, mine: dq.ans[u.id] || null, answered: !!dq.ans[pt.id], both, theirs: both ? dq.ans[pt.id] : null },
       inbox: (pair.inbox || []).slice(-30).map((m) => ({ id: m.id, mine: m.from === u.id, kind: m.kind, key: m.key, ts: m.ts })),
@@ -285,7 +286,7 @@ function stateFor(u) {
 function json(res, code, obj) { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); }
 function body(req) {
   return new Promise((ok) => {
-    let b = ''; req.on('data', (c) => { b += c; if (b.length > 20000) req.destroy(); });
+    let b = ''; req.on('data', (c) => { b += c; if (b.length > (/^\/api\/photo/.test(req.url) ? 260000 : 20000)) req.destroy(); });
     req.on('end', () => { try { ok(JSON.parse(b || '{}')); } catch (e) { ok({}); } });
   });
 }
@@ -432,12 +433,21 @@ async function api(req, res, url) {
     mark(pair, u.id, kind === 'dua' ? 'dua' : kind === 'tap' ? 'tap' : 'expr');
     return done({ giftNote });
   }
+  if (p === '/api/photo') { // kind: me | couple; data: small JPEG data URL (client resizes) or '' to remove
+    const d = String(b.data || ''); const me = b.kind === 'me';
+    if (!me && b.kind !== 'couple') return json(res, 400, { error: 'kind' });
+    if (d && !(/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(d) && d.length <= (me ? 60000 : 200000))) return json(res, 400, { error: 'photo' });
+    if (limited('photo' + u.id, 20, 3600000)) return json(res, 429, { error: 'rate' });
+    if (me) u.avatar = d; else pair.photo = d;
+    return done();
+  }
   if (p === '/api/daily') {
     const d = today(); const t = clean(b.text, 200);
     if (!t) return json(res, 400, { error: 'text' });
     pair.daily = pair.daily && pair.daily.date === d ? pair.daily : { date: d, q: dayNum() % 14, ans: {} };
     if (pair.daily.ans[u.id]) return json(res, 400, { error: 'answered' });
     pair.daily.ans[u.id] = t; mark(pair, u.id, 'daily');
+    if (pair.users.every((x) => pair.daily.ans[x]) && !pair.daily.rewarded) { pair.daily.rewarded = true; pair.users.forEach((x) => { db.users[x].coins += DAILY_REWARD; }); }
     return done();
   }
   if (p === '/api/game') { const r = gameAct(pair, u.id, String(b.game), b); if (r.error) return json(res, 400, r); return done(); }
