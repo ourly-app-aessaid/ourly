@@ -1,4 +1,4 @@
-# Our App (placeholder name): private two-person app for couples and close friends
+# AR شريكي: private two-person app for couples and close friends
 
 Prototype, web/PWA first, wrappable with Capacitor later. Zero npm dependencies (Node 18+). 
 Change the name in `public/i18n.js` (`APP_NAME`), `manifest.webmanifest`, `index.html`.
