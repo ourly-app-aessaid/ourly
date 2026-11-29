@@ -1,0 +1,463 @@
+'use strict';
+// Ourly (placeholder name) - zero-dependency server: static files + JSON API + Server-Sent Events.
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const PORT = process.env.PORT || 3000;
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+const PUB = path.join(__dirname, 'public');
+// Behind Render/Cloudflare the socket address is the proxy, so rate limits use the forwarded client address.
+const clientIp = (req) => String(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+
+// ---------- storage (adapter in store.js; sqlite by default) ----------
+const store = require('./store')(DATA_DIR);
+let db = store.load(); db.users = db.users || {}; db.pairs = db.pairs || {}; db.orders = db.orders || {};
+let saveT = null;
+function flush() { try { store.save(db); } catch (e) { console.error('save failed', e.message); } }
+function save() { clearTimeout(saveT); saveT = setTimeout(flush, 300); }
+process.on('SIGTERM', () => { flush(); process.exit(0); });
+process.on('SIGINT', () => { flush(); process.exit(0); });
+const rid = (n = 12) => crypto.randomBytes(n).toString('hex');
+const now = () => Date.now();
+const today = () => new Date().toISOString().slice(0, 10);
+const dayNum = () => Math.floor(now() / 86400000);
+const sha = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
+const byToken = (t) => { if (!t) return null; const h = sha(t); return Object.values(db.users).find((u) => (u.sessions || []).includes(h)); };
+const byEmail = (e) => Object.values(db.users).find((u) => u.email === e);
+function hashPw(pw) { const salt = crypto.randomBytes(16); return { salt: salt.toString('hex'), hash: crypto.scryptSync(pw, salt, 64).toString('hex') }; }
+function checkPw(pw, p) { if (!p) return false; const h = crypto.scryptSync(pw, Buffer.from(p.salt, 'hex'), 64); return crypto.timingSafeEqual(h, Buffer.from(p.hash, 'hex')); }
+const EMAIL_RE = /^[^\s@<>]{1,64}@[^\s@<>]{1,200}\.[^\s@<>]{2,}$/;
+function newSession(u) { const t = rid(24); u.sessions = [...(u.sessions || []), sha(t)].slice(-10); return t; }
+const byCode = (c) => Object.values(db.users).find((u) => u.code === c);
+function newCode() {
+  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  for (;;) {
+    let c = '';
+    const b = crypto.randomBytes(8);
+    for (let i = 0; i < 8; i++) c += A[b[i] % A.length];
+    c = c.slice(0, 4) + '-' + c.slice(4);
+    if (!byCode(c)) return c;
+  }
+}
+
+// ---------- realtime (SSE) ----------
+const streams = new Map(); // uid -> Set(res)
+function online(uid) { return (streams.get(uid) || new Set()).size > 0; }
+function ping(uid, what = 'state') {
+  for (const r of streams.get(uid) || []) r.write(`event: ${what}\ndata: ${now()}\n\n`);
+}
+function pingPair(pair) { pair.users.forEach((u) => ping(u)); }
+
+// ---------- pair helpers ----------
+const CATS = ['expr', 'dua', 'tap', 'daily', 'game'];
+function partnerOf(pair, uid) { return db.users[pair.users[0] === uid ? pair.users[1] : pair.users[0]]; }
+function activity(pair) {
+  const d = today();
+  pair.act = pair.act || {};
+  if (!pair.act[d]) { pair.act = { [d]: {} }; } // keep only today
+  pair.users.forEach((u) => { pair.act[d][u] = pair.act[d][u] || []; });
+  return pair.act[d];
+}
+function mark(pair, uid, cat) {
+  const a = activity(pair);
+  if (!a[uid].includes(cat)) a[uid].push(cat);
+  const both = pair.users.every((u) => a[u].length > 0);
+  const st = pair.streak || (pair.streak = { count: 0, last: null });
+  if (both && st.last !== today()) {
+    const y = new Date(now() - 86400000).toISOString().slice(0, 10);
+    st.count = st.last === y ? st.count + 1 : 1;
+    st.last = today();
+  }
+  const u = db.users[uid];
+  if (CATS.every((c) => a[uid].includes(c)) && u.rewardDay !== today()) { u.rewardDay = today(); u.coins += 20; }
+}
+function completeness(pair) {
+  const a = activity(pair);
+  const slots = pair.users.reduce((n, u) => n + a[u].length, 0);
+  return Math.round((slots / (CATS.length * 2)) * 100);
+}
+function pidx(pair, uid) { return pair.users.indexOf(uid); }
+
+// ---------- games ----------
+const QUIZ_OPTS = [4, 4, 4, 4, 4, 4, 4, 4, 4, 4];
+const MEM_EMOJI = ['🌹', '🐻', '🐰', '💖', '🦊', '🐼', '🌙', '🍓'];
+const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = crypto.randomInt(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const LINES = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+function c4win(b, p) {
+  const at = (r, c) => (r >= 0 && r < 6 && c >= 0 && c < 7 ? b[r * 7 + c] : null);
+  for (let r = 0; r < 6; r++) for (let c = 0; c < 7; c++) for (const [dr, dc] of [[0,1],[1,0],[1,1],[1,-1]]) {
+    let k = 0; while (k < 4 && at(r + dr * k, c + dc * k) === p) k++;
+    if (k === 4) return true;
+  }
+  return false;
+}
+function normCh(s) {
+  return String(s || '').normalize('NFD').replace(/[\u064B-\u065F\u0670\u0300-\u036f]/g, '')
+    .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').toLowerCase();
+}
+const INIT = {
+  xo: () => ({ board: Array(9).fill(null), turn: 0, winner: null, score: [0, 0], starter: 0 }),
+  rps: () => ({ choices: [null, null], revealAt: 0, done: false, winner: null, score: [0, 0], round: 1 }),
+  c4: () => ({ board: Array(42).fill(null), turn: 0, winner: null, score: [0, 0], starter: 0 }),
+  memory: () => ({ deck: shuffle([...MEM_EMOJI, ...MEM_EMOJI]), matched: Array(16).fill(null), flipped: [], pendingUntil: 0, turn: 0, score: [0, 0] }),
+  word: () => ({ phase: 'set', setter: 0, word: [], guessed: [], wrong: 0, score: [0, 0] }),
+  quiz: () => ({ qs: shuffle([...QUIZ_OPTS.keys()]).slice(0, 5), ans: [{}, {}] }),
+  draw: () => ({ strokes: [] }),
+};
+function G(pair, g) {
+  pair.games = pair.games || {};
+  if (!pair.games[g]) pair.games[g] = INIT[g]();
+  const s = pair.games[g];
+  if (g === 'rps' && s.revealAt && !s.done && now() >= s.revealAt) {
+    const [a, b] = s.choices; s.done = true;
+    s.winner = a === b ? 'draw' : (a - b + 3) % 3 === 1 ? 0 : 1;
+    if (s.winner !== 'draw') s.score[s.winner]++;
+  }
+  if (g === 'memory' && s.flipped.length === 2 && now() >= s.pendingUntil) { s.flipped = []; s.turn ^= 1; }
+  return s;
+}
+function gameAct(pair, uid, g, a) {
+  const s = G(pair, g); const p = pidx(pair, uid);
+  const fail = (m) => ({ error: m });
+  if (g === 'xo') {
+    if (a.do === 'reset') { s.starter ^= 1; s.board = Array(9).fill(null); s.turn = s.starter; s.winner = null; return {}; }
+    const i = a.i | 0;
+    if (s.winner !== null || s.turn !== p || i < 0 || i > 8 || s.board[i] !== null) return fail('invalid');
+    s.board[i] = p;
+    if (LINES.some((l) => l.every((k) => s.board[k] === p))) { s.winner = p; s.score[p]++; }
+    else if (s.board.every((x) => x !== null)) s.winner = 'draw';
+    else s.turn ^= 1;
+  } else if (g === 'c4') {
+    if (a.do === 'reset') { s.starter ^= 1; s.board = Array(42).fill(null); s.turn = s.starter; s.winner = null; return {}; }
+    const c = a.col | 0;
+    if (s.winner !== null || s.turn !== p || c < 0 || c > 6) return fail('invalid');
+    let r = 5; while (r >= 0 && s.board[r * 7 + c] !== null) r--;
+    if (r < 0) return fail('full');
+    s.board[r * 7 + c] = p;
+    if (c4win(s.board, p)) { s.winner = p; s.score[p]++; }
+    else if (s.board.every((x) => x !== null)) s.winner = 'draw';
+    else s.turn ^= 1;
+  } else if (g === 'rps') {
+    if (a.do === 'next') {
+      if (!s.done) return fail('not finished');
+      s.choices = [null, null]; s.revealAt = 0; s.done = false; s.winner = null; s.round++; return {};
+    }
+    const c = a.c | 0;
+    if (c < 0 || c > 2 || s.choices[p] !== null) return fail('invalid');
+    s.choices[p] = c;
+    if (s.choices[0] !== null && s.choices[1] !== null) {
+      s.revealAt = now() + 2000;
+      setTimeout(() => { G(pair, 'rps'); pingPair(pair); save(); }, 2050);
+    }
+  } else if (g === 'memory') {
+    if (a.do === 'reset') { pair.games.memory = INIT.memory(); return {}; }
+    const i = a.i | 0;
+    if (s.turn !== p || s.flipped.length >= 2 || i < 0 || i > 15 || s.matched[i] !== null || s.flipped.includes(i)) return fail('invalid');
+    s.flipped.push(i);
+    if (s.flipped.length === 2) {
+      const [x, y] = s.flipped;
+      if (s.deck[x] === s.deck[y]) { s.matched[x] = s.matched[y] = p; s.score[p]++; s.flipped = []; }
+      else {
+        s.pendingUntil = now() + 1300;
+        setTimeout(() => { G(pair, 'memory'); pingPair(pair); save(); }, 1350);
+      }
+    }
+  } else if (g === 'word') {
+    if (a.do === 'set') {
+      if (s.phase !== 'set' || s.setter !== p) return fail('invalid');
+      const w = [...normCh(a.word).replace(/\s+/g, '')];
+      if (w.length < 2 || w.length > 14) return fail('length');
+      s.word = w; s.phase = 'guess'; s.guessed = []; s.wrong = 0;
+    } else if (a.do === 'guess') {
+      if (s.phase !== 'guess' || s.setter === p) return fail('invalid');
+      const ch = normCh(a.ch)[0];
+      if (!ch || s.guessed.includes(ch)) return fail('invalid');
+      s.guessed.push(ch);
+      if (!s.word.includes(ch)) s.wrong++;
+      if (s.word.every((c) => s.guessed.includes(c))) { s.phase = 'done'; s.win = true; s.score[p]++; }
+      else if (s.wrong >= 6) { s.phase = 'done'; s.win = false; s.score[s.setter]++; }
+    } else if (a.do === 'next') {
+      if (s.phase !== 'done') return fail('invalid');
+      s.setter ^= 1; s.phase = 'set'; s.word = []; s.guessed = []; s.wrong = 0; s.win = undefined;
+    } else return fail('invalid');
+  } else if (g === 'quiz') {
+    if (a.do === 'restart') { pair.games.quiz = INIT.quiz(); return {}; }
+    const q = a.q | 0;
+    if (!s.qs.includes(q) || s.ans[p][q]) return fail('invalid');
+    const n = QUIZ_OPTS[q];
+    if (!(a.self >= 0 && a.self < n && a.guess >= 0 && a.guess < n)) return fail('invalid');
+    s.ans[p][q] = { self: a.self | 0, guess: a.guess | 0 };
+  } else if (g === 'draw') {
+    if (a.do === 'clear') { s.strokes = []; return {}; }
+    if (a.do === 'undo') { for (let i = s.strokes.length - 1; i >= 0; i--) if (s.strokes[i].by === p) { s.strokes.splice(i, 1); break; } return {}; }
+    if (!/^#[0-9a-f]{6}$/i.test(a.c) || !Array.isArray(a.pts) || a.pts.length < 1 || a.pts.length > 400) return fail('invalid');
+    const pts = a.pts.map((v) => Math.max(0, Math.min(1, +v || 0)));
+    s.strokes.push({ by: p, c: a.c, w: Math.max(1, Math.min(24, a.w | 0 || 4)), pts });
+    if (s.strokes.length > 300) s.strokes.shift();
+  } else return fail('unknown game');
+  mark(pair, uid, 'game');
+  return {};
+}
+function gameView(pair, uid) {
+  const p = pidx(pair, uid); const out = {};
+  for (const g of Object.keys(INIT)) {
+    const s = JSON.parse(JSON.stringify(G(pair, g)));
+    if (g === 'rps') {
+      const c = s.choices;
+      s.chosen = [c[0] !== null, c[1] !== null];
+      s.mine = c[p];
+      s.choices = s.done ? c : [null, null];
+      s.revealIn = s.revealAt && !s.done ? Math.max(0, s.revealAt - now()) : 0;
+    }
+    if (g === 'memory') {
+      s.deck = s.deck.map((e, i) => (s.matched[i] !== null || s.flipped.includes(i) ? e : null));
+    }
+    if (g === 'word') {
+      const reveal = s.phase === 'done' || s.setter === p;
+      s.letters = s.word.map((c) => (reveal || s.guessed.includes(c) ? c : null));
+      s.len = s.word.length; delete s.word;
+    }
+    if (g === 'quiz') {
+      const fin = (i) => s.qs.every((q) => s.ans[i][q]);
+      s.finished = [fin(0), fin(1)];
+      if (!(s.finished[0] && s.finished[1])) s.ans[1 - p] = {};
+      s.both = s.finished[0] && s.finished[1];
+    }
+    out[g] = s;
+  }
+  return out;
+}
+
+// ---------- content tables used server-side ----------
+const SUPPORTED_LANGS = ['ar', 'en', 'fr'];
+const PREMIUM_MS = 3 * 3600 * 1000;
+const FREE_STICKERS = ['heart', 'kiss', 'hug', 'moon'];
+const EXTRA_STICKERS = ['star', 'sparkle', 'sun', 'flower', 'bunny', 'cat']; // unlocked by rewarded ad (24h) or premium window
+const GIFTS = { heart: 3, rose: 5, bear: 7, bunny: 7, cat: 7, penguin: 7, fox: 8, panda: 8, cake: 10, tulip: 6, bouquet: 12, perfume: 15, teddy: 15, belt: 20, necklace: 25, crown: 30, ring: 40 };
+const FREE_GIFT_MAX_PRICE = 10; // a free-gift credit can cover any gift up to this price
+const FREE_GIFT_EVERY = 5; // every 5th paid gift sent earns 1 free-gift credit
+const BADGES = [1, 5, 10, 25, 50]; // gifts-sent milestones
+const COIN_PACKS = { p10: { coins: 10, mad: 10 }, p30: { coins: 30, mad: 30 }, p100: { coins: 100, mad: 100 } }; // 1 coin = 1 MAD
+const payments = require('./payments');
+
+// ---------- state view ----------
+function meView(u) {
+  return { id: u.id, email: u.email, name: u.name, gender: u.gender, lang: u.lang, tz: u.tz, code: u.code, coins: u.coins, gifts: u.gifts || 0, paidGifts: u.paidGifts || 0, freeGifts: u.freeGifts || 0, owned: [],
+    premiumUntil: u.premiumUntil || 0, bonusUntil: u.bonusUntil || 0, paired: !!u.pairId };
+}
+function stateFor(u) {
+  const out = { now: now(), me: meView(u), incoming: null, outgoing: null, pair: null, partner: null };
+  if (u.incoming) { const f = db.users[u.incoming.from]; if (f && !f.pairId) out.incoming = { name: f.name, gender: f.gender, type: u.incoming.type }; }
+  if (u.outgoing) { const t = db.users[u.outgoing.to]; if (t && !t.pairId) out.outgoing = { name: t.name, type: u.outgoing.type }; }
+  const pair = u.pairId && db.pairs[u.pairId];
+  if (pair) {
+    const pt = partnerOf(pair, u.id); const a = activity(pair); const d = today();
+    const dq = (pair.daily = pair.daily && pair.daily.date === d ? pair.daily : { date: d, q: dayNum() % 14, ans: {} });
+    const both = pair.users.every((x) => dq.ans[x]);
+    out.partner = { name: pt.name, gender: pt.gender, tz: pt.tz, lastSeen: pt.lastSeen || 0, online: online(pt.id) };
+    out.pair = {
+      idx: pidx(pair, u.id), type: pair.type, streak: pair.streak && (pair.streak.last === d || pair.streak.last === new Date(now() - 86400000).toISOString().slice(0, 10)) ? pair.streak.count : 0,
+      streakToday: !!(pair.streak && pair.streak.last === d),
+      meetAt: pair.meetAt || null, completeness: completeness(pair), cats: CATS,
+      done: { me: a[u.id], partner: a[pt.id] },
+      daily: { q: dq.q, mine: dq.ans[u.id] || null, answered: !!dq.ans[pt.id], both, theirs: both ? dq.ans[pt.id] : null },
+      inbox: (pair.inbox || []).slice(-30).map((m) => ({ id: m.id, mine: m.from === u.id, kind: m.kind, key: m.key, ts: m.ts })),
+      games: gameView(pair, u.id),
+    };
+  }
+  return out;
+}
+
+// ---------- API ----------
+function json(res, code, obj) { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); }
+function body(req) {
+  return new Promise((ok) => {
+    let b = ''; req.on('data', (c) => { b += c; if (b.length > 20000) req.destroy(); });
+    req.on('end', () => { try { ok(JSON.parse(b || '{}')); } catch (e) { ok({}); } });
+  });
+}
+const attempts = new Map();
+function limited(key, max, ms) {
+  const t = now(); const arr = (attempts.get(key) || []).filter((x) => t - x < ms);
+  if (arr.length >= max) { attempts.set(key, arr); return true; }
+  arr.push(t); attempts.set(key, arr); return false;
+}
+const clean = (s, n) => String(s || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, n);
+
+async function api(req, res, url) {
+  const p = url.pathname;
+  if (p === '/api/register' && req.method === 'POST') {
+    const ip = clientIp(req);
+    if (limited('reg' + ip, 20, 3600000)) return json(res, 429, { error: 'rate' });
+    const b = await body(req);
+    const name = clean(b.name, 24); const email = clean(b.email, 254).toLowerCase(); const pw = String(b.password || '');
+    if (!name) return json(res, 400, { error: 'name' });
+    if (!EMAIL_RE.test(email)) return json(res, 400, { error: 'email' });
+    if (pw.length < 8 || pw.length > 200) return json(res, 400, { error: 'password_short' });
+    if (byEmail(email)) return json(res, 409, { error: 'email_taken' });
+    const u = { id: rid(6), email, pass: hashPw(pw), sessions: [], code: newCode(), name, gender: b.gender === 'f' ? 'f' : 'm',
+      lang: SUPPORTED_LANGS.includes(b.lang) ? b.lang : 'ar', tz: clean(b.tz, 60) || 'UTC', coins: 10, owned: [], lastSeen: now(), created: now() };
+    db.users[u.id] = u; const token = newSession(u); save();
+    return json(res, 200, { token });
+  }
+  if (p === '/api/login' && req.method === 'POST') {
+    const b = await body(req); const email = clean(b.email, 254).toLowerCase();
+    if (limited('login' + clientIp(req) + email, 8, 900000)) return json(res, 429, { error: 'rate' });
+    const u = byEmail(email);
+    if (!u || !checkPw(String(b.password || ''), u.pass)) return json(res, 401, { error: 'bad_login' });
+    const token = newSession(u); save(); return json(res, 200, { token });
+  }
+  // Password reset is a STUB: no email is sent. With RESET_STUB=1 the code is returned in the response (demo only).
+  if (p === '/api/reset/request' && req.method === 'POST') {
+    const b = await body(req); const email = clean(b.email, 254).toLowerCase();
+    if (limited('rr' + clientIp(req), 5, 3600000)) return json(res, 429, { error: 'rate' });
+    const u = byEmail(email); let stub;
+    if (u) { const code = String(crypto.randomInt(100000, 1000000)); u.reset = { h: sha(code), exp: now() + 900000, tries: 0 }; save(); if (process.env.RESET_STUB === '1') stub = code; else console.log('[reset stub] email sending not implemented for', email); }
+    return json(res, 200, { ok: true, stubCode: stub });
+  }
+  if (p === '/api/reset/confirm' && req.method === 'POST') {
+    const b = await body(req); const u = byEmail(clean(b.email, 254).toLowerCase()); const pw = String(b.password || '');
+    if (!u || !u.reset || u.reset.exp < now() || u.reset.tries >= 5) return json(res, 400, { error: 'invalid_code' });
+    if (pw.length < 8) return json(res, 400, { error: 'password_short' });
+    if (sha(String(b.code)) !== u.reset.h) { u.reset.tries++; save(); return json(res, 400, { error: 'invalid_code' }); }
+    u.pass = hashPw(pw); u.sessions = []; u.reset = null; save(); return json(res, 200, { ok: true });
+  }
+  const tok = (req.headers.authorization || '').replace('Bearer ', '') || url.searchParams.get('token');
+  const u = byToken(tok);
+  if (!u) return json(res, 401, { error: 'auth' });
+  u.lastSeen = now();
+  const pair = u.pairId && db.pairs[u.pairId];
+
+  if (p === '/api/events') {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+    res.write('retry: 2000\n\n');
+    if (!streams.has(u.id)) streams.set(u.id, new Set());
+    streams.get(u.id).add(res);
+    if (pair) ping(partnerOf(pair, u.id).id);
+    const hb = setInterval(() => { u.lastSeen = now(); res.write(': hb\n\n'); }, 25000);
+    req.on('close', () => {
+      clearInterval(hb); streams.get(u.id).delete(res); u.lastSeen = now(); save();
+      if (pair) ping(partnerOf(pair, u.id).id);
+    });
+    return;
+  }
+  if (p === '/api/state') return json(res, 200, stateFor(u));
+  if (p === '/api/logout') { const h = sha(tok); u.sessions = (u.sessions || []).filter((x) => x !== h); save(); return json(res, 200, { ok: true }); }
+  const b = req.method === 'POST' ? await body(req) : {};
+  const done = (extra = {}) => { save(); if (pair) pingPair(pair); else ping(u.id); return json(res, 200, { ok: true, ...extra, state: stateFor(u) }); };
+
+  if (p === '/api/profile') {
+    if (b.name) u.name = clean(b.name, 24) || u.name;
+    if (b.gender) u.gender = b.gender === 'f' ? 'f' : 'm';
+    if (SUPPORTED_LANGS.includes(b.lang)) u.lang = b.lang;
+    if (b.tz) u.tz = clean(b.tz, 60);
+    return done();
+  }
+  if (p === '/api/request') { // enter partner code
+    if (pair) return json(res, 400, { error: 'already_paired' });
+    if (limited('code' + u.id, 8, 600000)) return json(res, 429, { error: 'rate' });
+    const t = byCode(clean(b.code, 12).toUpperCase().replace(/\s/g, '').replace(/^(\w{4})(\w{4})$/, '$1-$2'));
+    if (!t || t.id === u.id) return json(res, 404, { error: 'not_found' });
+    if (t.pairId) return json(res, 409, { error: 'taken' });
+    u.outgoing = { to: t.id, type: b.type === 'friends' ? 'friends' : 'couple' };
+    t.incoming = { from: u.id, type: u.outgoing.type };
+    save(); ping(t.id); return done();
+  }
+  if (p === '/api/cancel') { if (u.outgoing) { const t = db.users[u.outgoing.to]; if (t && t.incoming && t.incoming.from === u.id) { t.incoming = null; ping(t.id); } u.outgoing = null; } return done(); }
+  if (p === '/api/decline') { if (u.incoming) { const f = db.users[u.incoming.from]; if (f) { f.outgoing = null; ping(f.id); } u.incoming = null; } return done(); }
+  if (p === '/api/accept') {
+    if (!u.incoming || pair) return json(res, 400, { error: 'none' });
+    const f = db.users[u.incoming.from];
+    if (!f || f.pairId) return json(res, 409, { error: 'taken' });
+    const np = { id: rid(6), users: [f.id, u.id], type: u.incoming.type, created: now(), inbox: [], games: {}, streak: { count: 0, last: null } };
+    db.pairs[np.id] = np; f.pairId = u.pairId = np.id; f.outgoing = u.incoming = null; f.incoming = u.outgoing = null;
+    save(); ping(f.id); return done();
+  }
+  if (!pair && !p.startsWith('/api/pay/')) return json(res, 400, { error: 'no_pair' });
+  const pt = pair && partnerOf(pair, u.id);
+
+  if (p === '/api/unlink') {
+    pair.users.forEach((x) => { db.users[x].pairId = null; db.users[x].code = newCode(); });
+    delete db.pairs[pair.id]; save(); ping(pt.id); return json(res, 200, { ok: true, state: stateFor(u) });
+  }
+  if (p === '/api/meet') { pair.meetAt = b.at ? clean(b.at, 30) : null; return done(); }
+  if (p === '/api/send') { // kind: miss | dua | tap | sticker
+    const kind = b.kind;
+    if (!['miss', 'dua', 'tap', 'sticker', 'gift'].includes(kind)) return json(res, 400, { error: 'kind' });
+    if (limited('send' + u.id, 30, 60000)) return json(res, 429, { error: 'rate' });
+    let key = clean(b.key, 20);
+    let giftNote = null;
+    if (kind === 'sticker') {
+      const prem = (u.premiumUntil || 0) > now(); const bonus = (u.bonusUntil || 0) > now();
+      if (!(FREE_STICKERS.includes(key) || ((prem || bonus) && EXTRA_STICKERS.includes(key)))) return json(res, 403, { error: 'locked' });
+    }
+    if (kind === 'gift') {
+      const price = GIFTS[key]; if (!price) return json(res, 400, { error: 'gift' });
+      if (b.free) {
+        if (!(u.freeGifts > 0) || price > FREE_GIFT_MAX_PRICE) return json(res, 400, { error: 'nofree' });
+        u.freeGifts--;
+      } else {
+        if (u.coins < price) return json(res, 402, { error: 'coins' });
+        u.coins -= price;
+        u.paidGifts = (u.paidGifts || 0) + 1;
+        if (u.paidGifts % FREE_GIFT_EVERY === 0) { u.freeGifts = (u.freeGifts || 0) + 1; giftNote = 'freegift'; }
+      }
+      u.gifts = (u.gifts || 0) + 1;
+      if (BADGES.includes(u.gifts)) giftNote = giftNote || 'badge';
+    }
+    pair.inbox = pair.inbox || [];
+    pair.inbox.push({ id: rid(4), from: u.id, kind, key, ts: now() });
+    if (pair.inbox.length > 60) pair.inbox.shift();
+    mark(pair, u.id, kind === 'dua' ? 'dua' : kind === 'tap' ? 'tap' : 'expr');
+    return done({ giftNote });
+  }
+  if (p === '/api/daily') {
+    const d = today(); const t = clean(b.text, 200);
+    if (!t) return json(res, 400, { error: 'text' });
+    pair.daily = pair.daily && pair.daily.date === d ? pair.daily : { date: d, q: dayNum() % 14, ans: {} };
+    if (pair.daily.ans[u.id]) return json(res, 400, { error: 'answered' });
+    pair.daily.ans[u.id] = t; mark(pair, u.id, 'daily');
+    return done();
+  }
+  if (p === '/api/game') { const r = gameAct(pair, u.id, String(b.game), b); if (r.error) return json(res, 400, r); return done(); }
+  // ----- shop / ads (STUBS) -----
+  // ----- coin purchase through the provider abstraction (mock only) -----
+  if (p === '/api/pay/create') {
+    const pack = COIN_PACKS[b.pack]; if (!pack) return json(res, 400, { error: 'invalid' });
+    const ref = rid(8); const baseUrl = (req.headers['x-forwarded-proto'] || 'http') + '://' + req.headers.host;
+    let o; try { o = await payments.get().createOrder({ user: u, pack, baseUrl, ref }); } catch (e) { console.error(e.message); return json(res, 501, { error: 'payment_unavailable' }); }
+    db.orders = db.orders || {}; db.orders[o.orderId] = { ...o, uid: u.id, packId: b.pack, created: now() };
+    save(); return json(res, 200, { ok: true, orderId: o.orderId, provider: o.provider, approveUrl: o.approveUrl || null, mad: pack.mad, coins: pack.coins });
+  }
+  if (p === '/api/pay/confirm') {
+    const o = db.orders && db.orders[b.orderId];
+    if (!o || o.uid !== u.id || o.status !== 'pending') return json(res, 400, { error: 'invalid' });
+    o.status = 'processing'; // blocks double capture/credit while we await the provider
+    let v; try { v = await payments.get(o.provider).verify({ order: o, input: b }); } catch (e) { console.error(e.message); v = { paid: false }; }
+    if (!v.paid) { o.status = 'pending'; return json(res, 402, { error: 'not_paid' }); }
+    o.status = 'paid'; u.coins += COIN_PACKS[o.packId].coins; return done();
+  }
+  if (p === '/api/stub/reward') { // client reports a (test) rewarded ad as watched. Real build: verify via AdMob SSV.
+    if (limited('ad' + u.id, 12, 86400000)) return json(res, 429, { error: 'rate' });
+    if (b.kind === 'premium') u.premiumUntil = Math.max(now(), u.premiumUntil || 0) + PREMIUM_MS;
+    else if (b.kind === 'stickers') u.bonusUntil = now() + 24 * 3600 * 1000;
+    else return json(res, 400, { error: 'kind' });
+    return done();
+  }
+  return json(res, 404, { error: 'nf' });
+}
+
+// ---------- static ----------
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.png': 'image/png' };
+http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://x');
+  try {
+    if (url.pathname.startsWith('/api/')) return await api(req, res, url);
+    let f = path.normalize(path.join(PUB, url.pathname === '/' ? 'index.html' : url.pathname));
+    if (!f.startsWith(PUB) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) f = path.join(PUB, 'index.html');
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+    fs.createReadStream(f).pipe(res);
+  } catch (e) { console.error(e); if (!res.headersSent) json(res, 500, { error: 'server' }); }
+}).listen(PORT, () => console.log('Ourly prototype on http://localhost:' + PORT));
