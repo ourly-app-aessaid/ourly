@@ -51,6 +51,7 @@ const NOTI = {
   live: { ar: (n) => `${n} يكتب لك على الشاشة ✍️`, en: (n) => `${n} is writing to you ✍️`, fr: (n) => `${n} t'écrit en direct ✍️` },
   chat: { ar: (n) => `${n} أرسل لك رسالة 💬`, en: (n) => `${n} sent you a message 💬`, fr: (n) => `${n} t'a envoyé un message 💬` },
   open: { ar: (n) => `${n} موجود الآن في AR Cheriki 👋`, en: (n) => `${n} is here now 👋`, fr: (n) => `${n} est là 👋` },
+  game: { ar: (n) => `${n} ينتظرك داخل لعبة 🎮`, en: (n) => `${n} is waiting for you in a game 🎮`, fr: (n) => `${n} t'attend dans un jeu 🎮` },
   acc: { ar: (n) => `${n} قبل طلبك 🎉`, en: (n) => `${n} accepted your request 🎉`, fr: (n) => `${n} a accepté ta demande 🎉` },
 };
 function notifyUser(uid, kind, fromName) { // best effort, only when the user has no open app; text carries no message content
@@ -336,7 +337,7 @@ function stateFor(u) {
     const pt = partnerOf(pair, u.id); const a = activity(pair); const d = today();
     const dq = (pair.daily = pair.daily && pair.daily.date === d ? pair.daily : { date: d, q: dayNum() % 14, ans: {} });
     const both = pair.users.every((x) => dq.ans[x]);
-    out.partner = { avatar: pt.avatar || (isOwner(pt) ? NINJA : ''), name: pt.name, gender: pt.gender, tz: pt.tz, lastSeen: pt.lastSeen || 0, online: online(pt.id) };
+    out.partner = { avatar: pt.avatar || (isOwner(pt) ? NINJA : ''), name: pt.name, gender: pt.gender, tz: pt.tz, lastSeen: pt.lastSeen || 0, online: online(pt.id), inGame: pt.shareOpen !== false && online(pt.id) && pt.gameIn && now() - pt.gameIn.at < 300000 ? pt.gameIn.game : '' };
     out.pair = {
       idx: pidx(pair, u.id), type: pair.type, streak: touchStreak(u, pair, pt),
       streakToday: !!(pair.st && pair.st.last === localDay(u.tz, now())),
@@ -478,6 +479,12 @@ async function api(req, res, url) {
     const s = b.sub || {};
     if (!webpush.publicKey() || !/^https:\/\/[^\s]{10,500}$/.test(String(s.endpoint || '')) || !s.keys || !s.keys.p256dh || !s.keys.auth || String(s.keys.p256dh).length > 120 || String(s.keys.auth).length > 40) return json(res, 400, { error: 'sub' });
     u.push = (u.push || []).filter((x) => x.endpoint !== s.endpoint); u.push.unshift({ endpoint: s.endpoint, keys: { p256dh: String(s.keys.p256dh), auth: String(s.keys.auth) } }); u.push = u.push.slice(0, 3); return done();
+  }
+  if (p === '/api/gamein') { // I opened (or left) a game screen: the partner sees a Join prompt, or gets a push if away
+    const g = String(b.game || ''); if (g && !INIT[g]) return json(res, 400, { error: 'invalid' });
+    u.gameIn = g ? { game: g, at: now() } : null;
+    if (g && pair && u.shareOpen !== false) { const pid = partnerOf(pair, u.id).id; if ((u.gameNotiAt || 0) < now() - 60000) { u.gameNotiAt = now(); if (online(pid)) sseTo(pid, 'gamewait', { name: u.name, game: g }); else notifyUser(pid, 'game', u.name); } }
+    return done();
   }
   if (p === '/api/openpref') { u.shareOpen = !!b.on; return done(); }
   if (p === '/api/push/off') { u.push = []; return done(); }
