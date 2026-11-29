@@ -360,9 +360,9 @@ async function api(req, res, url) {
   }
   if (p === '/api/login' && req.method === 'POST') {
     const b = await body(req); const email = clean(b.email, 254).toLowerCase();
-    if (limited('login' + clientIp(req) + email, 8, 900000)) return json(res, 429, { error: 'rate' });
-    const fk = 'fail' + email, ft = now(); const fl = (loginFails.get(fk) || []).filter((x) => ft - x < 900000); loginFails.set(fk, fl);
-    if (fl.length >= 10) return json(res, 429, { error: 'rate' }); // lockout: 10 wrong passwords per account per 15 min, from any address
+    const ip = clientIp(req); if (limited('loginip' + ip, 120, 900000)) return json(res, 429, { error: 'rate' }); // very generous per-address cap only
+    const fk = ip + '|' + email, ft = now(); const fl = (loginFails.get(fk) || []).filter((x) => ft - x < 900000); loginFails.set(fk, fl);
+    if (fl.length > 3) await new Promise((r) => setTimeout(r, Math.min(4000, 400 * (fl.length - 3)))); // slow down repeated guesses from one address; never block or lock an account
     const u = byEmail(email);
     if (!u) checkPw('x', DUMMY_PW); // same cost whether or not the account exists
     if (!u || !checkPw(String(b.password || ''), u.pass)) { fl.push(ft); return json(res, 401, { error: 'bad_login' }); }
@@ -419,6 +419,11 @@ async function api(req, res, url) {
   const b = req.method === 'POST' ? await body(req) : {};
   const done = (extra = {}) => { save(); if (pair) pingPair(pair); else ping(u.id); return json(res, 200, { ok: true, ...extra, state: stateFor(u) }); };
 
+  if (p === '/api/admin/backup') { // owner only: full JSON copy of the data (sessions removed). Contains password hashes: keep the file private.
+    const copy = JSON.parse(JSON.stringify(db)); for (const x of Object.values(copy.users || {})) { delete x.sessions; delete x.sessAt; }
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Disposition': 'attachment; filename="ar-cheriki-backup-' + today() + '.json"', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify({ exportedAt: new Date().toISOString(), data: copy }));
+  }
   if (p === '/api/admin/block') {
     const t = db.users[String(b.id)]; if (!t || t.id === db.ownerId) return json(res, 400, { error: 'target' });
     t.blocked = !!b.block; if (t.blocked) t.sessions = []; save(); return json(res, 200, { ok: true });
