@@ -614,6 +614,7 @@ async function api(req, res, url) {
 
 // ---------- static ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.png': 'image/png' };
+let APK = null; try { APK = Buffer.from(JSON.parse(fs.readFileSync(path.join(__dirname, 'apk.json'), 'utf8')).b64, 'base64'); } catch (e) {}
 let ICONS = {}; try { ICONS = JSON.parse(fs.readFileSync(path.join(__dirname, 'icons.json'), 'utf8')); } catch (e) {}
 const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' data: blob:; connect-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 function secHeaders(req, res) {
@@ -627,8 +628,10 @@ const srv = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   try {
     if (url.pathname.startsWith('/api/')) return await api(req, res, url);
+    if (url.pathname === '/ar-cheriki.apk') { if (!APK) { res.writeHead(404); return res.end(); } res.writeHead(200, { 'Content-Type': 'application/vnd.android.package-archive', 'Content-Disposition': 'attachment; filename="AR-Cheriki.apk"', 'Content-Length': APK.length, 'Cache-Control': 'no-cache' }); return res.end(APK); }
+    if (url.pathname === '/' && url.search) { res.writeHead(302, { Location: '/app' + url.search }); return res.end(); } // old invite / payment-return links
     const ik = url.pathname.slice(1); if (ICONS[ik]) { res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=3600' }); return res.end(Buffer.from(ICONS[ik], 'base64')); }
-    let f = path.normalize(path.join(PUB, url.pathname === '/' ? 'index.html' : url.pathname === '/admin' ? 'admin.html' : url.pathname));
+    let f = path.normalize(path.join(PUB, url.pathname === '/' || url.pathname === '/download' ? 'landing.html' : url.pathname === '/app' ? 'index.html' : url.pathname === '/admin' ? 'admin.html' : url.pathname));
     if (!f.startsWith(PUB) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) f = path.join(PUB, 'index.html');
     res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
     fs.createReadStream(f).pipe(res);
