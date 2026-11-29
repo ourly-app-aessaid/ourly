@@ -144,6 +144,7 @@ function viewPairing() {
 }
 function viewMain() {
   const tabs = [['home', '🏠', 'home'], ['chat', '💬', 'chat'], ['express', '💌', 'express'], ['games', '🎮', 'games'], ['shop', '🛍️', 'shop'], ['me', '👤', 'me']];
+  if (screen === 'ludo') return `<div class="lfull">${sLudo(S.pair.games.ludo)}</div>${modal ? viewModal() : ''}`;
   let body = screen ? viewScreen() : ({ home: viewHome, express: viewExpress, games: viewGames, shop: viewShop, me: viewMe }[tab])();
   const nav = `<div class="nav">${tabs.map(([k, i, t]) => k === 'chat' ? `<button data-a="chat" class="navchat"><i>💬</i>${T('chat')}<em class="chb" style="display:none"></em></button>` : `<button class="${tab === k && !screen ? 'on' : ''}" data-a="tab" data-v="${k}"><i>${i}</i>${T(t)}</button>`).join('')}</div>`;
   const ad = isPremium() ? '' : `<div class="ad">${T('adSpace')}</div>`;
@@ -301,9 +302,9 @@ function sLudo(s) {
   if (L2) note = (L2.note === 'none' ? T('ludoNone') : L2.note === 'sixes' ? T('ludoSixes') : '') + (L2.cap ? ' 💥 ' + T('ludoCap') : '');
   const canRoll = s.winner === null && mine && s.dice === null;
   const dieFor = (p) => (p === me && canRoll ? `<button class="ldp rollbtn" data-a="game" data-g="ludo" data-do="roll" aria-label="${T('roll')}">${die(0, true)}</button>` : L2 && L2.p === p ? `<span class="ldp">${die(L2.d, true)}</span>` : '<span class="ldp"></span>');
-  const chip = (p, nm, av, on) => `<div class="lpl c${p}${on ? ' on' : ''}"><span class="lav">${av}</span>${dieFor(p)}<b>${nm}</b><em>${fig(p)} ${home(p)}/4</em></div>`;
-  const roll = '';
-  return `<div class="lscreen">${scoreLine(s)}${chip(1 - me, esc(S.partner.name), avHtml(S.partner.avatar, S.partner.gender), s.winner === null && !mine)}<div class="lboard">${g}</div>${chip(me, T('you'), avHtml(S.me.avatar, S.me.gender), s.winner === null && mine)}<div class="status">${msg}</div><div class="lnote">${note}</div>${roll}${s.winner !== null ? `<button class="btn" data-a="game" data-g="ludo" data-do="reset">${T('again')}</button>` : ''}</div>`;
+  const mini = (p, nm, av, on, side) => `<div class="lside ${side}${on ? ' on' : ''}"><div class="lrow">${side === 'me' ? `<span class="lav c${p}">${av}</span>${dieFor(p)}` : `${dieFor(p)}<span class="lav c${p}">${av}</span>`}</div><div class="lnm">${nm} <small>${fig(p)} ${home(p)}/4</small></div></div>`;
+  const setp = window.luSet ? `<div class="lsetp">${['ar', 'en', 'fr'].map((c) => `<button class="${L() === c ? 'on' : ''}" data-a="profilelang" data-v="${c}">${{ ar: 'العربية', en: 'English', fr: 'Français' }[c]}</button>`).join('')}${s.winner === null ? '' : ''}<button data-a="game" data-g="ludo" data-do="reset">${T('again')}</button></div>` : '';
+  return `<div class="lscreen"><div class="ltop"><div class="lbtns"><button class="lib" data-a="screen" data-v="">🚪</button><button class="lib" data-a="lset">⚙️</button></div>${mini(1 - me, esc(S.partner.name), avHtml(S.partner.avatar, S.partner.gender), s.winner === null && !mine, 'opp')}</div>${setp}<div class="lmid">${scoreLine(s)}</div><div class="lboard">${g}</div><div class="status">${msg}</div><div class="lnote">${note}</div><div class="lbot">${mini(me, esc(S.me.name), avHtml(S.me.avatar, S.me.gender), s.winner === null && mine, 'me')}${s.winner !== null ? `<button class="btn lagain" data-a="game" data-g="ludo" data-do="reset">${T('again')}</button>` : ''}</div></div>`;
 }
 
 const RPSE = ['✊', '✋', '✌️'], RPSN = ['rock', 'paper', 'scissors'];
@@ -399,7 +400,8 @@ const A = {
   },
   cancelreq() { api('/cancel', {}); }, accept() { api('/accept', {}); }, decline() { api('/decline', {}); },
   tab(el) { tab = el.dataset.v; screen = null; navPush(); render(); window.scrollTo(0, 0); },
-  screen(el) { screen = el.dataset.v || null; quiz.self = null; navPush(); render(); window.scrollTo(0, 0); },
+  lset() { window.luSet = !window.luSet; render(); },
+  screen(el) { window.luSet = false; screen = el.dataset.v || null; quiz.self = null; navPush(); render(); window.scrollTo(0, 0); },
   async tap() { if (navigator.vibrate) navigator.vibrate(40); await api('/send', { kind: 'tap' }); toast(T('thinkingSent')); },
   async send(el) { const r = await api('/send', { kind: el.dataset.k, key: el.dataset.v }); if (!r.error) toast('✓ ' + T('sentOk')); },
   async stlock(el) {
@@ -602,4 +604,4 @@ function liveRecv(d) {
   if (!LV.el) liveOpen(true, d.from); else if (LV.el.querySelector('#lvt')) LV.el.querySelector('#lvt').textContent = '✍️ ' + d.from;
   liveApply(d.ops); if (navigator.vibrate && d.ops.some((o) => o.t === 't')) navigator.vibrate(40);
   if (LV.auto) { clearTimeout(LV.idle); LV.idle = setTimeout(() => { if (LV.auto) liveClose(); }, 45000); }
-                                                 }
+  }
