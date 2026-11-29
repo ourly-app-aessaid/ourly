@@ -310,6 +310,17 @@ function gameView(pair, uid) {
 
 // ---------- content tables used server-side ----------
 const SUPPORTED_LANGS = ['ar', 'en', 'fr'];
+// ---------- rewarded ads: AdMob server-side verification ----------
+const REWARD_UNIT = process.env.ADMOB_REWARD_UNIT || 'ca-app-pub-2216809191422726/4151567101'.split('/')[1];
+const adNonces = new Map(); // nonce -> { uid, kind, exp }
+const ADV = { keys: null, at: 0 };
+async function admobKeys() {
+  if (ADV.keys && Date.now() - ADV.at < 86400000) return ADV.keys;
+  const keys = {};
+  if (process.env.ADMOB_TEST_PUB) keys['999'] = crypto.createPublicKey(process.env.ADMOB_TEST_PUB); // tests only, never set in production
+  else { const j = await (await fetch('https://www.gstatic.com/admob/reward/verifier-keys.json')).json(); for (const k of j.keys) keys[String(k.keyId)] = crypto.createPublicKey({ key: Buffer.from(k.base64, 'base64'), format: 'der', type: 'spki' }); }
+  ADV.keys = keys; ADV.at = Date.now(); return keys;
+}
 const PREMIUM_MS = 1 * 3600 * 1000;
 const DAILY_REWARD = 5;
 const FREE_STICKERS = ['heart', 'kiss', 'hug', 'moon'];
@@ -374,6 +385,22 @@ const clean = (s, n) => String(s || '').replace(/[\u0000-\u001f<>]/g, '').trim()
 
 async function api(req, res, url) {
   const p = url.pathname;
+  if (p === '/api/admob/ssv' && req.method === 'GET') { // AdMob server-side verification callback (public, signed by Google). The only way a rewarded ad grants anything.
+    const q = (req.url.split('?')[1] || ''); const i = q.indexOf('&signature=');
+    const ok = (code) => { res.writeHead(code, { 'Content-Type': 'text/plain' }); return res.end(code === 200 ? 'ok' : 'bad'); };
+    if (i < 0) return ok(400);
+    const msg = q.slice(0, i), pr = new URLSearchParams(q), sig = pr.get('signature') || '', kid = pr.get('key_id') || '';
+    let valid = false;
+    try { const key = (await admobKeys())[kid]; valid = !!key && crypto.verify('sha256', Buffer.from(msg), key, Buffer.from(sig, 'base64url')); } catch (e) { valid = false; }
+    if (!valid) return ok(403);
+    if (pr.get('ad_unit') !== REWARD_UNIT) return ok(200); // genuine but not ours: acknowledge, grant nothing
+    const uid = pr.get('user_id') || '', nonce = pr.get('custom_data') || '', tx = pr.get('transaction_id') || '', usr = db.users[uid], rec = adNonces.get(nonce);
+    if (!usr || !tx || !rec || rec.uid !== uid || rec.exp < now()) return ok(200);
+    usr.adTx = usr.adTx || []; if (usr.adTx.includes(tx)) return ok(200);
+    adNonces.delete(nonce); usr.adTx = usr.adTx.concat(tx).slice(-50);
+    if (rec.kind === 'premium') usr.premiumUntil = Math.max(now(), usr.premiumUntil || 0) + PREMIUM_MS; else usr.stickerCredits = (usr.stickerCredits || 0) + 1;
+    save(); ping(usr.id); return ok(200);
+  }
   if (p === '/api/register' && req.method === 'POST') {
     const ip = clientIp(req);
     if (limited('reg' + ip, 20, 3600000)) return json(res, 429, { error: 'rate' });
@@ -671,7 +698,15 @@ async function api(req, res, url) {
     if (o.plan && PLANS[o.plan]) { u.subUntil = Math.max(now(), u.subUntil || 0) + PLANS[o.plan].days * 86400000; u.coins += PLANS[o.plan].coins; } else u.coins += COIN_PACKS[o.packId].coins;
     return done();
   }
-  if (p === '/api/stub/reward') { // client reports a (test) rewarded ad as watched. Real build: verify via AdMob SSV.
+  if (p === '/api/ad/start') { // the app asks for a one-time code before showing a rewarded ad; AdMob echoes it back in the signed callback
+    if (limited('ad' + u.id, 12, 86400000)) return json(res, 429, { error: 'rate' });
+    if (b.kind !== 'premium' && b.kind !== 'sticker') return json(res, 400, { error: 'kind' });
+    for (const [k, v] of adNonces) if (v.exp < now()) adNonces.delete(k);
+    const nonce = crypto.randomBytes(16).toString('hex'); adNonces.set(nonce, { uid: u.id, kind: b.kind, exp: now() + 600000 });
+    return json(res, 200, { nonce, uid: u.id });
+  }
+  if (p === '/api/stub/reward') { // test stub: disabled in production unless ALLOW_STUB=1
+    if (process.env.ALLOW_STUB !== '1') return json(res, 404, { error: 'nf' }); // client reports a (test) rewarded ad as watched. Real build: verify via AdMob SSV.
     if (limited('ad' + u.id, 12, 86400000)) return json(res, 429, { error: 'rate' });
     if (b.kind === 'premium') u.premiumUntil = Math.max(now(), u.premiumUntil || 0) + PREMIUM_MS;
     else if (b.kind === 'sticker') u.stickerCredits = (u.stickerCredits || 0) + 1;
