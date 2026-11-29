@@ -50,6 +50,7 @@ const NOTI = {
   gift: { ar: (n) => `${n} أرسل لك هدية 🎁`, en: (n) => `${n} sent you a gift 🎁`, fr: (n) => `${n} t'a envoyé un cadeau 🎁` },
   live: { ar: (n) => `${n} يكتب لك على الشاشة ✍️`, en: (n) => `${n} is writing to you ✍️`, fr: (n) => `${n} t'écrit en direct ✍️` },
   chat: { ar: (n) => `${n} أرسل لك رسالة 💬`, en: (n) => `${n} sent you a message 💬`, fr: (n) => `${n} t'a envoyé un message 💬` },
+  open: { ar: (n) => `${n} موجود الآن في AR Cheriki 👋`, en: (n) => `${n} is here now 👋`, fr: (n) => `${n} est là 👋` },
   acc: { ar: (n) => `${n} قبل طلبك 🎉`, en: (n) => `${n} accepted your request 🎉`, fr: (n) => `${n} a accepté ta demande 🎉` },
 };
 function notifyUser(uid, kind, fromName) { // best effort, only when the user has no open app; text carries no message content
@@ -324,7 +325,7 @@ const PLANS = { month: { days: 30, mad: 30, coins: 30 }, year: { days: 365, mad:
 // ---------- state view ----------
 function meView(u) {
   return { notice: getNotice(), isOwner: isOwner(u), avatar: u.avatar || (isOwner(u) ? NINJA : ''), avatars: isOwner(u) ? AVATARS : AVATARS.filter((v) => v !== NINJA), id: u.id, email: u.email, name: u.name, gender: u.gender, lang: u.lang, tz: u.tz, code: u.code, coins: u.coins, gifts: u.gifts || 0, paidGifts: u.paidGifts || 0, freeGifts: u.freeGifts || 0, owned: [],
-    premiumUntil: u.premiumUntil || 0, subUntil: u.subUntil || 0, pushOn: (u.push || []).length > 0, stickers: u.stickers || [], stickerCredits: u.stickerCredits || 0, paired: !!u.pairId };
+    premiumUntil: u.premiumUntil || 0, subUntil: u.subUntil || 0, pushOn: (u.push || []).length > 0, shareOpen: u.shareOpen !== false, stickers: u.stickers || [], stickerCredits: u.stickerCredits || 0, paired: !!u.pairId };
 }
 function stateFor(u) {
   const out = { notice: getNotice(), now: now(), me: meView(u), incoming: null, outgoing: null, pair: null, partner: null };
@@ -431,11 +432,20 @@ async function api(req, res, url) {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
     res.write('retry: 2000\n\n');
     if (!streams.has(u.id)) streams.set(u.id, new Set());
+    const firstStream = streams.get(u.id).size === 0;
     streams.get(u.id).add(res);
-    if (pair) ping(partnerOf(pair, u.id).id);
+    if (pair) {
+      const pid = partnerOf(pair, u.id).id;
+      // Tell the partner I opened the app: only when I was away 2+ minutes, at most once per 5 minutes, and only if I allow it.
+      if (firstStream && u.shareOpen !== false && now() - (u.streamEnd || 0) > 120000 && now() - (u.openNotiAt || 0) > 300000) {
+        u.openNotiAt = now();
+        if (online(pid)) sseTo(pid, 'here', { name: u.name }); else notifyUser(pid, 'open', u.name);
+      }
+      ping(pid);
+    }
     const hb = setInterval(() => { u.lastSeen = now(); res.write(': hb\n\n'); }, 25000);
     req.on('close', () => {
-      clearInterval(hb); streams.get(u.id).delete(res); u.lastSeen = now(); save();
+      clearInterval(hb); streams.get(u.id).delete(res); u.lastSeen = now(); if (!streams.get(u.id).size) u.streamEnd = now(); save();
       if (pair) ping(partnerOf(pair, u.id).id);
     });
     return;
@@ -469,6 +479,7 @@ async function api(req, res, url) {
     if (!webpush.publicKey() || !/^https:\/\/[^\s]{10,500}$/.test(String(s.endpoint || '')) || !s.keys || !s.keys.p256dh || !s.keys.auth || String(s.keys.p256dh).length > 120 || String(s.keys.auth).length > 40) return json(res, 400, { error: 'sub' });
     u.push = (u.push || []).filter((x) => x.endpoint !== s.endpoint); u.push.unshift({ endpoint: s.endpoint, keys: { p256dh: String(s.keys.p256dh), auth: String(s.keys.auth) } }); u.push = u.push.slice(0, 3); return done();
   }
+  if (p === '/api/openpref') { u.shareOpen = !!b.on; return done(); }
   if (p === '/api/push/off') { u.push = []; return done(); }
   if (p === '/api/profile') {
     if (b.name) u.name = clean(b.name, 24) || u.name;
