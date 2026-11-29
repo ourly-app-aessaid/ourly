@@ -11,7 +11,7 @@ function draw(){
  const g=mk('div','','g');
  [['المستخدمون',s.users],['مرتبطون',s.paired],['الأزواج',s.pairs],['نشطون (24 ساعة)',s.active24h],['نشطون (7 أيام)',s.active7d],['الطلبات',s.orders]].forEach(([k,v])=>{const c=mk('div','','c');c.append(mk('b',v),mk('span',k));g.append(c)});
  const e=s.earnings||{};
- o.append(g,mk('p','التخزين: '+s.storage+' · طلبات تجريبية مدفوعة: '+e.mockOrdersPaid+' ('+e.mockMAD+' درهم) · أرباح الإعلانات: قريبًا','t'));
+ o.append(g,mk('p','التخزين: '+s.storage+' · طلبات مدفوعة: '+e.mockOrdersPaid+' ('+e.mockMAD+' درهم) · أرباح الإعلانات: قريبًا','t'));
  const bi=mk('input');bi.placeholder='رسالة لجميع المستخدمين (فارغ = حذف)';bi.maxLength=200;bi.value=(s.notice&&s.notice.text)||'';const bb=mk('button','نشر الإعلان');bb.onclick=()=>act('broadcast',{text:bi.value});o.append(bi,bb);
  const bk=mk('button','⬇️ نسخة احتياطية (JSON)');bk.onclick=async()=>{const r=await fetch('/api/admin/backup',{headers:{Authorization:'Bearer '+TK}});if(!r.ok){alert('خطأ');return}const u=URL.createObjectURL(await r.blob());const l=document.createElement('a');l.href=u;l.download='ar-cheriki-backup-'+new Date().toISOString().slice(0,10)+'.json';document.body.append(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),5000)};o.append(bk);
  const b=mk('button',hide?'إظهار حسابات الاختبار':'إخفاء حسابات الاختبار');b.onclick=()=>{hide=!hide;draw()};o.append(b);
