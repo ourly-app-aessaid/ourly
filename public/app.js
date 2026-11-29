@@ -134,7 +134,7 @@ function viewMain() {
   const tabs = [['home', '🏠', 'home'], ['express', '💌', 'express'], ['games', '🎮', 'games'], ['shop', '🛍️', 'shop'], ['me', '👤', 'me']];
   let body = screen ? viewScreen() : ({ home: viewHome, express: viewExpress, games: viewGames, shop: viewShop, me: viewMe }[tab])();
   const nav = `<div class="nav">${tabs.map(([k, i, t]) => `<button class="${tab === k && !screen ? 'on' : ''}" data-a="tab" data-v="${k}"><i>${i}</i>${T(t)}</button>`).join('')}</div>`;
-  const ad = isPremium() ? '' : `<div class="ad">📢 ${T('testBanner')} · ca-app-pub-3940256099942544/6300978111</div>`;
+  const ad = isPremium() ? '' : `<div class="ad">${T('adSpace')}</div>`;
   return `<div class="top"><span class="logo">${APP_NAME[L()]}</span>${topLang()}<span class="badge">🪙 ${S.me.coins}</span></div><div class="main">${body}</div>${ad}${nav}${modal ? viewModal() : ''}`;
 }
 function ring(pct) {
@@ -182,7 +182,7 @@ function viewShop() {
   const next = BADGE_STEPS.find((x) => x > m.gifts); const earned = BADGE_STEPS.filter((x) => x <= m.gifts);
   const toFree = FREE_GIFT_EVERY - (m.paidGifts % FREE_GIFT_EVERY);
   let h = `<div class="card hero"><div class="avatar">🪙</div><div><b>${m.coins} ${T('coins')}</b><small>${T('mockNote')}</small></div></div>`;
-  h += `<div class="card"><h3>💰 ${T('buyCoins')}</h3><div class="row">${COIN_PACKS.map((p) => `<button class="btn ghost" style="padding:12px 4px" data-a="pack" data-v="${p.id}">🪙 ${p.coins}<br><small>${p.mad} ${T('mad')}</small></button>`).join('')}</div></div>`;
+  h += `<div class="card"><h3>💰 ${T('buyCoins')}</h3><div class="row packs">${COIN_PACKS.map((p) => `<button class="btn ghost" style="padding:12px 4px" data-a="pack" data-v="${p.id}">🪙 ${p.coins}<br><small>${p.mad} ${T('mad')}</small></button>`).join('')}</div></div>`;
   h += `<div class="card"><h3>🏅 ${T('rewards')}</h3><div class="row stat"><div><div class="n">${m.gifts}</div><small>${T('giftsSent')}</small></div><div><div class="n">${m.freeGifts}</div><small>${T('freeGiftCredits')}</small></div></div>
    <div class="cats" style="margin:8px 0">${BADGE_STEPS.map((x) => `<span class="${earned.includes(x) ? 'both' : ''}" style="${earned.includes(x) ? '' : 'opacity:.5'}">${BADGE_ICONS[x]} ${x}</span>`).join('')}</div>
    <p class="sub" style="font-size:12px;margin:0">${T('freeGiftRule')} (${toFree}/${FREE_GIFT_EVERY})</p></div>`;
