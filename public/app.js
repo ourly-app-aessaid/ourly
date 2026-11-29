@@ -274,7 +274,8 @@ function sLudo(s) {
   LUDO_LANE.forEach((l, p) => l.forEach(([r, c]) => put(r, c, 'll ' + (p ? 'sy' : 'sr'))));
   for (let i = 1; i <= 5; i++) { put(i, 7, 'll sg'); put(14 - i, 7, 'll sb'); }
   LUDO_BASE.forEach((l, p) => l.forEach(([r, c]) => put(r, c, 'lb b' + p)));
-  put(7, 7, 'lc');
+  [[2, 11], [2, 12], [3, 11], [3, 12], [11, 2], [11, 3], [12, 2], [12, 3]].forEach(([r, c]) => put(r, c, 'lb dec'));
+  [[1, 1, 'tl'], [1, 10, 'tr'], [10, 1, 'bl'], [10, 10, 'br']].forEach(([r0, c0, pos]) => { for (let r = r0; r < r0 + 4; r++) for (let c = c0; c < c0 + 4; c++) put(r, c, 'lqi' + (r === r0 && c === c0 ? ' ctl' : '') + (r === r0 && c === c0 + 3 ? ' ctr' : '') + (r === r0 + 3 && c === c0 ? ' cbl' : '') + (r === r0 + 3 && c === c0 + 3 ? ' cbr' : '')); });
   if (!LU.shown || s.tok.some((row, p) => row.some((v, t) => v - LU.shown[p][t] > 6))) { clearInterval(LU.timer); LU.timer = null; LU.shown = JSON.parse(JSON.stringify(s.tok)); }
   LU.target = s.tok;
   if (!LU.timer && s.tok.some((row, p) => row.some((v, t) => v > LU.shown[p][t]))) LU.timer = setInterval(luStep, 170);
@@ -282,21 +283,27 @@ function sLudo(s) {
   const toks = {};
   [0, 1].forEach((p) => LU.shown[p].forEach((pos, t) => { if (pos === 56) return; const [r, c] = ludoXY(p, t, pos); (toks[r + ',' + c] = toks[r + ',' + c] || []).push({ p, t, can: p === me && !LU.timer && s.legal.includes(t), hop: !!(LU.timer && LU.mover && LU.mover.p === p && LU.mover.t === t) }); }));
   let g = '';
+  const trackIdx = {}; LUDO_TRACK.forEach(([r, c], i) => { trackIdx[r + ',' + c] = i; });
   for (let r = 0; r < 15; r++) for (let c = 0; c < 15; c++) {
+    if (r >= 6 && r <= 8 && c >= 6 && c <= 8) { if (r === 6 && c === 6) g += '<div class="lcenter"></div>'; continue; }
     const k = r + ',' + c, tk = toks[k] || [];
+    const ti = trackIdx[k]; const lab = ti === undefined ? '' : LUDO_SAFE.includes(ti) ? '<s class="ln lstar">★</s>' : `<s class="ln">${ti + 1}</s>`;
     const inner = tk.map((x) => x.can ? `<button class="tk p${x.p} can" data-a="game" data-g="ludo" data-do="move" data-t="${x.t}">${fig(x.p)}</button>` : `<i class="tk p${x.p}${x.hop ? ' hop' : ''}">${fig(x.p)}</i>`).join('');
-    g += `<div class="lcell ${cells[k] || ''}${tk.length > 1 ? ' multi' : ''}">${inner}</div>`;
+    g += `<div class="lcell ${cells[k] || ''}${tk.length > 1 ? ' multi' : ''}">${lab}${inner}</div>`;
   }
   const home = (p) => LU.shown[p].filter((q) => q === 56).length;
   const mine = s.turn === me;
   let msg;
   if (s.winner !== null) msg = endStatus(s);
   else if (s.dice !== null) msg = mine ? '👆 ' + T('ludoPick') : '⏳ ' + T('theirTurn');
-  else msg = mine ? '🎲 ' + T('yourTurn') : '⏳ ' + T('theirTurn');
+  else msg = mine ? '👇 ' + T('tapDie') : '⏳ ' + T('theirTurn');
   const L2 = s.last; let note = '';
-  if (L2) { const who = L2.p === me ? T('you') : esc(S.partner.name); note = `${who}: ${die(L2.d, true)}` + (L2.note === 'none' ? ' · ' + T('ludoNone') : L2.note === 'sixes' ? ' · ' + T('ludoSixes') : '') + (L2.cap ? ' · 💥 ' + T('ludoCap') : ''); }
-  const roll = s.winner === null && mine && s.dice === null ? `<button class="btn" data-a="game" data-g="ludo" data-do="roll">${die(5)} ${T('roll')}</button>` : '';
-  return `${scoreLine(s)}<div class="status">${msg}</div><div class="lnote">${note}</div><div class="lboard">${g}</div><div class="lhome"><span class="tk p${me}">${fig(me)}</span> ${T('ludoHome')} <b>${home(me)}/4</b> · <span class="tk p${1 - me}">${fig(1 - me)}</span> <b>${home(1 - me)}/4</b></div>${roll}${s.winner !== null ? `<button class="btn" data-a="game" data-g="ludo" data-do="reset">${T('again')}</button>` : ''}`;
+  if (L2) note = (L2.note === 'none' ? T('ludoNone') : L2.note === 'sixes' ? T('ludoSixes') : '') + (L2.cap ? ' 💥 ' + T('ludoCap') : '');
+  const canRoll = s.winner === null && mine && s.dice === null;
+  const dieFor = (p) => (p === me && canRoll ? `<button class="ldp rollbtn" data-a="game" data-g="ludo" data-do="roll" aria-label="${T('roll')}">${die(0, true)}</button>` : L2 && L2.p === p ? `<span class="ldp">${die(L2.d, true)}</span>` : '<span class="ldp"></span>');
+  const chip = (p, nm, av, on) => `<div class="lpl c${p}${on ? ' on' : ''}"><span class="lav">${av}</span>${dieFor(p)}<b>${nm}</b><em>${fig(p)} ${home(p)}/4</em></div>`;
+  const roll = '';
+  return `<div class="lscreen">${scoreLine(s)}${chip(1 - me, esc(S.partner.name), avHtml(S.partner.avatar, S.partner.gender), s.winner === null && !mine)}<div class="lboard">${g}</div>${chip(me, T('you'), avHtml(S.me.avatar, S.me.gender), s.winner === null && mine)}<div class="status">${msg}</div><div class="lnote">${note}</div>${roll}${s.winner !== null ? `<button class="btn" data-a="game" data-g="ludo" data-do="reset">${T('again')}</button>` : ''}</div>`;
 }
 
 const RPSE = ['✊', '✋', '✌️'], RPSN = ['rock', 'paper', 'scissors'];
@@ -595,4 +602,4 @@ function liveRecv(d) {
   if (!LV.el) liveOpen(true, d.from); else if (LV.el.querySelector('#lvt')) LV.el.querySelector('#lvt').textContent = '✍️ ' + d.from;
   liveApply(d.ops); if (navigator.vibrate && d.ops.some((o) => o.t === 't')) navigator.vibrate(40);
   if (LV.auto) { clearTimeout(LV.idle); LV.idle = setTimeout(() => { if (LV.auto) liveClose(); }, 45000); }
-                                                                              }
+                                                 }
