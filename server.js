@@ -36,6 +36,22 @@ const dayNum = () => Math.floor(now() / 86400000);
 const sha = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
 const byToken = (t) => { if (!t) return null; const h = sha(t); return Object.values(db.users).find((u) => (u.sessions || []).includes(h)); };
 const getNotice = () => (db.ownerId && db.users[db.ownerId] && db.users[db.ownerId].notice) || null;
+const webpush = require('./push');
+const NOTI = {
+  msg: { ar: (n) => `${n} أرسل لك شيئًا 💌`, en: (n) => `${n} sent you something 💌`, fr: (n) => `${n} t'a envoyé quelque chose 💌` },
+  daily: { ar: (n) => `${n} أجاب على سؤال اليوم ❓`, en: (n) => `${n} answered today's question ❓`, fr: (n) => `${n} a répondu à la question du jour ❓` },
+  req: { ar: (n) => `${n} يريد الربط معك 💞`, en: (n) => `${n} wants to connect 💞`, fr: (n) => `${n} veut se connecter 💞` },
+  acc: { ar: (n) => `${n} قبل طلبك 🎉`, en: (n) => `${n} accepted your request 🎉`, fr: (n) => `${n} a accepté ta demande 🎉` },
+};
+function notifyUser(uid, kind, fromName) { // best effort, only when the user has no open app; text carries no message content
+  const t = db.users[uid]; if (!t || !(t.push || []).length || online(uid)) return;
+  const L2 = SUPPORTED_LANGS.includes(t.lang) ? t.lang : 'ar';
+  const payload = { title: 'AR شريكي', body: NOTI[kind][L2](fromName || ''), tag: kind };
+  Promise.all(t.push.map((s) => webpush.send(s, payload).then((r) => [s, r]))).then((rs) => {
+    const gone = rs.filter((x) => x[1] === 'gone').map((x) => x[0]);
+    if (gone.length) { t.push = t.push.filter((s) => !gone.includes(s)); save(); }
+  }).catch(() => {});
+}
 const OWNER_COINS = 1000000;
 // Owner = the immutable user ID pinned once from ADMIN_EMAIL (first admin email) at startup. Never re-evaluated from a live email match.
 const isOwner = (u) => !!(u && db.ownerId && u.id === db.ownerId);
@@ -269,7 +285,7 @@ const payments = require('./payments');
 // ---------- state view ----------
 function meView(u) {
   return { notice: getNotice(), isOwner: isOwner(u), avatar: u.avatar || '', id: u.id, email: u.email, name: u.name, gender: u.gender, lang: u.lang, tz: u.tz, code: u.code, coins: u.coins, gifts: u.gifts || 0, paidGifts: u.paidGifts || 0, freeGifts: u.freeGifts || 0, owned: [],
-    premiumUntil: u.premiumUntil || 0, stickers: u.stickers || [], stickerCredits: u.stickerCredits || 0, paired: !!u.pairId };
+    premiumUntil: u.premiumUntil || 0, subUntil: u.subUntil || 0, pushOn: (u.push || []).length > 0, stickers: u.stickers || [], stickerCredits: u.stickerCredits || 0, paired: !!u.pairId };
 }
 function stateFor(u) {
   const out = { notice: getNotice(), now: now(), me: meView(u), incoming: null, outgoing: null, pair: null, partner: null };
@@ -298,7 +314,7 @@ function stateFor(u) {
 function json(res, code, obj) { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); }
 function body(req) {
   return new Promise((ok) => {
-    let b = ''; req.on('data', (c) => { b += c; if (b.length > (/^\/api\/photo/.test(req.url) ? 260000 : 20000)) req.destroy(); });
+    let b = ''; req.on('data', (c) => { b += c; if (b.length > (/^\/api\/(photo|album)/.test(req.url) ? 260000 : 20000)) req.destroy(); });
     req.on('end', () => { try { ok(JSON.parse(b || '{}')); } catch (e) { ok({}); } });
   });
 }
@@ -378,6 +394,7 @@ async function api(req, res, url) {
     });
     return;
   }
+  if (p === '/api/album' && req.method === 'GET') return json(res, 200, { items: pair ? (pair.album || []).map((x) => ({ id: x.id, mine: x.by === u.id, ts: x.ts, cap: x.cap, data: x.data })) : [] });
   if (p === '/api/state') return json(res, 200, stateFor(u));
   if (p === '/api/logout') { const h = sha(tok); u.sessions = (u.sessions || []).filter((x) => x !== h); save(); return json(res, 200, { ok: true }); }
   const b = req.method === 'POST' ? await body(req) : {};
@@ -396,6 +413,19 @@ async function api(req, res, url) {
     const text = clean(b.text, 200); db.users[db.ownerId].notice = text ? { text, ts: now() } : null; save();
     Object.keys(db.users).forEach((id) => ping(id)); return json(res, 200, { ok: true });
   }
+  if (p === '/api/premium/mock') { // MOCK subscription: no real payment
+    const plan = { month: { days: 30, mad: 30, bonus: 30 }, year: { days: 365, mad: 250, bonus: 400 } }[b.plan];
+    if (!plan) return json(res, 400, { error: 'plan' });
+    if (limited('prem' + u.id, 10, 86400000)) return json(res, 429, { error: 'rate' });
+    u.subUntil = Math.max(now(), u.subUntil || 0) + plan.days * 86400000; u.coins += plan.bonus; return done();
+  }
+  if (p === '/api/push/key') return json(res, 200, { key: webpush.publicKey() });
+  if (p === '/api/push/sub') {
+    const s = b.sub || {};
+    if (!webpush.publicKey() || !/^https:\/\/[^\s]{10,500}$/.test(String(s.endpoint || '')) || !s.keys || !s.keys.p256dh || !s.keys.auth || String(s.keys.p256dh).length > 120 || String(s.keys.auth).length > 40) return json(res, 400, { error: 'sub' });
+    u.push = (u.push || []).filter((x) => x.endpoint !== s.endpoint); u.push.unshift({ endpoint: s.endpoint, keys: { p256dh: String(s.keys.p256dh), auth: String(s.keys.auth) } }); u.push = u.push.slice(0, 3); return done();
+  }
+  if (p === '/api/push/off') { u.push = []; return done(); }
   if (p === '/api/profile') {
     if (b.name) u.name = clean(b.name, 24) || u.name;
     if (b.gender) u.gender = b.gender === 'f' ? 'f' : 'm';
@@ -411,7 +441,7 @@ async function api(req, res, url) {
     if (t.pairId) return json(res, 409, { error: 'taken' });
     u.outgoing = { to: t.id, type: b.type === 'friends' ? 'friends' : 'couple' };
     t.incoming = { from: u.id, type: u.outgoing.type };
-    await flush(); ping(t.id); return done();
+    await flush(); ping(t.id); notifyUser(t.id, 'req', u.name); return done();
   }
   if (p === '/api/cancel') { if (u.outgoing) { const t = db.users[u.outgoing.to]; if (t && t.incoming && t.incoming.from === u.id) { t.incoming = null; ping(t.id); } u.outgoing = null; } return done(); }
   if (p === '/api/decline') { if (u.incoming) { const f = db.users[u.incoming.from]; if (f) { f.outgoing = null; ping(f.id); } u.incoming = null; } return done(); }
@@ -421,7 +451,7 @@ async function api(req, res, url) {
     if (!f || f.pairId) return json(res, 409, { error: 'taken' });
     const np = { id: rid(6), users: [f.id, u.id], type: u.incoming.type, created: now(), inbox: [], games: {}, streak: { count: 0, last: null } };
     db.pairs[np.id] = np; f.pairId = u.pairId = np.id; f.outgoing = u.incoming = null; f.incoming = u.outgoing = null;
-    await flush(); ping(f.id); return done();
+    await flush(); ping(f.id); notifyUser(f.id, 'acc', u.name); return done();
   }
   if (!pair && !p.startsWith('/api/pay/')) return json(res, 400, { error: 'no_pair' });
   const pt = pair && partnerOf(pair, u.id);
@@ -438,7 +468,7 @@ async function api(req, res, url) {
     let key = clean(b.key, 20);
     let giftNote = null;
     if (kind === 'sticker') {
-      if (!(FREE_STICKERS.includes(key) || (u.stickers || []).includes(key))) return json(res, 403, { error: 'locked' });
+      if (!(FREE_STICKERS.includes(key) || (u.stickers || []).includes(key) || ((u.subUntil || 0) > now() && EXTRA_STICKERS.includes(key)))) return json(res, 403, { error: 'locked' });
     }
     if (kind === 'gift') {
       const price = GIFTS[key]; if (!price) return json(res, 400, { error: 'gift' });
@@ -457,8 +487,18 @@ async function api(req, res, url) {
     pair.inbox = pair.inbox || [];
     pair.inbox.push({ id: rid(4), from: u.id, kind, key, ts: now() });
     if (pair.inbox.length > 60) pair.inbox.shift();
+    notifyUser(partnerOf(pair, u.id).id, 'msg', u.name);
     mark(pair, u.id, kind === 'dua' ? 'dua' : kind === 'tap' ? 'tap' : 'expr');
     return done({ giftNote });
+  }
+  if (p === '/api/album') { // add {data,cap} or delete {del:id}; JPEG data URL resized by the client
+    pair.album = pair.album || [];
+    if (b.del) { pair.album = pair.album.filter((x) => !(x.id === String(b.del) && x.by === u.id)); return done(); }
+    const d = String(b.data || '');
+    if (!(/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(d) && d.length <= 200000)) return json(res, 400, { error: 'photo' });
+    if (pair.album.length >= 40) return json(res, 400, { error: 'full' });
+    if (limited('album' + u.id, 30, 3600000)) return json(res, 429, { error: 'rate' });
+    pair.album.unshift({ id: rid(6), by: u.id, ts: now(), cap: clean(b.cap, 60), data: d }); return done();
   }
   if (p === '/api/photo') { // kind: me | couple; data: small JPEG data URL (client resizes) or '' to remove
     const d = String(b.data || ''); const me = b.kind === 'me';
@@ -473,7 +513,7 @@ async function api(req, res, url) {
     if (!t) return json(res, 400, { error: 'text' });
     pair.daily = pair.daily && pair.daily.date === d ? pair.daily : { date: d, q: dayNum() % 14, ans: {} };
     if (pair.daily.ans[u.id]) return json(res, 400, { error: 'answered' });
-    pair.daily.ans[u.id] = t; mark(pair, u.id, 'daily');
+    pair.daily.ans[u.id] = t; mark(pair, u.id, 'daily'); notifyUser(partnerOf(pair, u.id).id, 'daily', u.name);
     if (pair.users.every((x) => pair.daily.ans[x]) && !pair.daily.rewarded) { pair.daily.rewarded = true; pair.users.forEach((x) => { db.users[x].coins += DAILY_REWARD; }); }
     return done();
   }
