@@ -16,5 +16,9 @@ const providers = {
   paypal: require('./paypal'),
   cmi: { name: 'cmi', createOrder() { throw new Error('not implemented: CMI hosted payment page (needs merchant contract)'); }, verify() { throw new Error('not implemented'); } },
 };
-function get(name) { return providers[name || process.env.PAYMENT_PROVIDER || 'mock']; }
+function get(name) {
+  const n = name || process.env.PAYMENT_PROVIDER || 'mock';
+  if (n === 'mock' && process.env.PAYPAL_ENV === 'live') return { name: 'mock', createOrder() { throw new Error('mock payments are disabled'); }, verify() { return { paid: false }; } }; // never allow free "payments" in production
+  return providers[n];
+}
 module.exports = { get };
