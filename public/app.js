@@ -26,6 +26,8 @@ function connect() {
   if (!token || window.es) return;
   window.es = new EventSource('/api/events?token=' + token);
   window.es.addEventListener('state', refresh);
+  window.es.addEventListener('chat', (e) => { try { chatEvt(JSON.parse(e.data)); } catch (x) {} });
+  window.es.addEventListener('typing', chTyping);
   window.es.addEventListener('live', (e) => { try { liveRecv(JSON.parse(e.data)); } catch (x) {} });
   window.es.onopen = refresh;
   window.es.onerror = () => { try { window.es.close(); } catch (e) {} window.es = null; setTimeout(connect, 2000); };
@@ -94,6 +96,7 @@ function render() {
   if (focusId) { const e = document.getElementById(focusId); if (e) { e.focus(); try { e.setSelectionRange(...sel); } catch (x) {} } }
   if (screen === 'draw') setupCanvas();
   window.pulseHome = false;
+  chBadge();
   scheduleGameTimers();
 }
 function scheduleGameTimers() {
@@ -138,9 +141,9 @@ function viewPairing() {
   return h + '</div>';
 }
 function viewMain() {
-  const tabs = [['home', '🏠', 'home'], ['express', '💌', 'express'], ['games', '🎮', 'games'], ['shop', '🛍️', 'shop'], ['me', '👤', 'me']];
+  const tabs = [['home', '🏠', 'home'], ['chat', '💬', 'chat'], ['express', '💌', 'express'], ['games', '🎮', 'games'], ['shop', '🛍️', 'shop'], ['me', '👤', 'me']];
   let body = screen ? viewScreen() : ({ home: viewHome, express: viewExpress, games: viewGames, shop: viewShop, me: viewMe }[tab])();
-  const nav = `<div class="nav">${tabs.map(([k, i, t]) => `<button class="${tab === k && !screen ? 'on' : ''}" data-a="tab" data-v="${k}"><i>${i}</i>${T(t)}</button>`).join('')}</div>`;
+  const nav = `<div class="nav">${tabs.map(([k, i, t]) => k === 'chat' ? `<button data-a="chat" class="navchat"><i>💬</i>${T('chat')}<em class="chb" style="display:none"></em></button>` : `<button class="${tab === k && !screen ? 'on' : ''}" data-a="tab" data-v="${k}"><i>${i}</i>${T(t)}</button>`).join('')}</div>`;
   const ad = isPremium() ? '' : `<div class="ad">${T('adSpace')}</div>`;
   return `<div class="top"><span class="logo">${APP_NAME[L()]}</span>${topLang()}<span class="badge">🪙 ${S.me.coins}</span></div><div class="main">${body}</div>${ad}${nav}${modal ? viewModal() : ''}`;
 }
@@ -164,7 +167,7 @@ function viewHome() {
   const seen = P.online ? `<span class="dot"></span>${T('online')}` : `<span class="dot off"></span>${P.lastSeen ? T('lastSeen') + ' ' + ago(P.lastSeen) : T('never')}`;
   const cats = pr.cats.map((c) => { const me = pr.done.me.includes(c), pa = pr.done.partner.includes(c); return `<span class="${me && pa ? 'both' : me ? 'me' : ''}">${me ? '✓' : '○'}${pa ? '✓' : '○'} ${T('cat' + c)}</span>`; }).join('');
   const dq = pr.daily;
-  return `${S.notice && localStorage.noticeSeen != S.notice.ts ? `<div class="card" style="border:2px solid var(--accent-2)"><b>📢 ${esc(S.notice.text)}</b><button class="btn ghost small" style="margin-top:8px" data-a="dismissnotice">✓</button></div>` : ''}<div class="banner"><span>${avHtml(S.me.avatar, S.me.gender)}</span><i>❤️</i><span>${avHtml(P.avatar, P.gender)}</span></div><div class="card hero"><div class="avatar">${avHtml(P.avatar, P.gender)}</div><div><b>${esc(P.name)}</b><small>${partnerTerm().replace(/^(my|mon|ma) /, '')}</small><small>${seen}</small></div></div>
+  return `<button class="chatbig" data-a="chat"><span>💬</span><b>${T('chat')}</b><em class="chb" style="display:none"></em></button>${S.notice && localStorage.noticeSeen != S.notice.ts ? `<div class="card" style="border:2px solid var(--accent-2)"><b>📢 ${esc(S.notice.text)}</b><button class="btn ghost small" style="margin-top:8px" data-a="dismissnotice">✓</button></div>` : ''}<div class="banner"><span>${avHtml(S.me.avatar, S.me.gender)}</span><i>❤️</i><span>${avHtml(P.avatar, P.gender)}</span></div><div class="card hero"><div class="avatar">${avHtml(P.avatar, P.gender)}</div><div><b>${esc(P.name)}</b><small>${partnerTerm().replace(/^(my|mon|ma) /, '')}</small><small>${seen}</small></div></div>
   <div class="card"><h3>🕒 ${T('localTime')}</h3><div class="clocks"><div class="clock"><small>${T('you')} · ${fmtDay(S.me.tz)}</small><b>${fmtTime(S.me.tz)}</b></div><div class="clock"><small>${esc(P.name)} · ${fmtDay(P.tz)}</small><b>${fmtTime(P.tz)}</b></div></div></div>
   <div class="card"><div class="row"><div class="stat"><div class="n">🔥 ${pr.streak}</div><small>${T('streak')}</small></div><div class="stat">${ring(pr.completeness)}<small>${T('badge')}</small></div></div><div class="cats" style="margin-top:8px">${cats}</div></div>
   <button class="btn big ${window.pulseHome ? 'pulse' : ''}" data-a="tap">${T('thinking')}</button>
@@ -390,6 +393,7 @@ const A = {
     setTimeout(async () => { await api('/gift/open', { id }); modal = { type: 'gift', id, key: m.key, reveal: true }; render(); }, 1100);
   },
   live() { liveOpen(false); },
+  chat() { chatOpen(); },
   invite() {
     const url = location.origin + '/?code=' + encodeURIComponent(S.me.code);
     const msg = { ar: `انضم إليّ في تطبيق AR Cheriki 💞 رمزي: ${S.me.code}\n${url}`, en: `Join me on AR Cheriki 💞 My code: ${S.me.code}\n${url}`, fr: `Rejoins-moi sur AR Cheriki 💞 Mon code : ${S.me.code}\n${url}` }[L()];
@@ -420,6 +424,74 @@ if (token) { connect(); refresh(); } else render();
 })();
 
 // ----- live write/draw overlay (strokes relayed in real time; nothing is stored) -----
+
+// ---- chat room (overlay, pair-only; text, stickers, voice) ----
+const CH = { el: null, items: [], pSeen: 0, tray: false, rec: null, typT: 0, tyShow: null, audio: null };
+function chBadge() { const n = (S && S.pair && S.pair.chatUnread) || 0; document.querySelectorAll('.chb').forEach((e) => { e.textContent = n > 99 ? '99+' : n; e.style.display = n ? '' : 'none'; }); }
+function chTime(ts) { const d = new Date(ts); return d.getHours().toString().padStart(2, '0') + ':' + d.getMinutes().toString().padStart(2, '0'); }
+function chDraw() {
+  if (!CH.el) return; const box = CH.el.querySelector('#chl'); const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+  box.innerHTML = CH.items.map((m) => {
+    const mine = m.by === 'me'; let body;
+    if (m.k === 'sticker') body = `<span class="chs">${STICKERS[m.s] || '❤️'}</span>`;
+    else if (m.k === 'voice') body = m.v ? `<button class="chv" data-n="${m.n}">▶</button><i class="chw"></i><small>${m.dur}s</small>` : `<small>🎤 ${T('voiceGone')}</small>`;
+    else body = esc(m.t);
+    return `<div class="chm ${mine ? 'me' : 'pt'} ${m.k === 'sticker' ? 'bare' : ''}"><div class="chb2">${body}<small class="cht">${chTime(m.ts)}${mine ? (m.n <= CH.pSeen ? ' <b class="rd">✓✓</b>' : ' ✓') : ''}</small></div></div>`;
+  }).join('') || `<p class="sub" style="text-align:center">${T('chatEmpty')}</p>`;
+  if (atEnd) box.scrollTop = box.scrollHeight;
+}
+async function chLoad() {
+  const j = await api('/chat/list', {}); if (j.error || !CH.el) return; CH.items = j.items; CH.pSeen = j.partnerSeen; chDraw();
+  const lastPt = [...CH.items].reverse().find((m) => m.by === 'pt');
+  if (lastPt && lastPt.n > j.mySeen) { api('/chat/read', { upto: lastPt.n }); if (S && S.pair) { S.pair.chatUnread = 0; chBadge(); } }
+}
+function chClose() { if (CH.el) { CH.el.remove(); CH.el = null; } if (CH.audio) { CH.audio.pause(); CH.audio = null; } chStopRec(true); refresh(); }
+function chStopRec(cancel) { const r = CH.rec; if (!r) return; CH.rec = null; clearInterval(r.t); r.cancel = !!cancel; try { r.mr.state !== 'inactive' && r.mr.stop(); } catch (e) {} r.stream.getTracks().forEach((t) => t.stop()); if (CH.el) { const b = CH.el.querySelector('#chmic'); b.classList.remove('rec'); b.textContent = '🎤'; } }
+async function chSend(body) { const j = await api('/chat', body); if (j.error) { toast(j.error === 'locked' ? '🔒' : '✗'); return false; } await chLoad(); return true; }
+function chTray() {
+  const tr = CH.el.querySelector('#cht'); tr.style.display = CH.tray ? '' : 'none'; if (!CH.tray) return;
+  tr.innerHTML = [...FREE_STICKERS, ...EXTRA_STICKERS].map((id) => `<button class="st ${canUse(id) ? '' : 'lock'}" data-id="${id}">${STICKERS[id]}</button>`).join('');
+}
+function chatOpen() {
+  if (CH.el) return;
+  const el = document.createElement('div'); el.id = 'chatov'; el.dir = L() === 'ar' ? 'rtl' : 'ltr';
+  el.innerHTML = `<div class="chh"><button class="lv-b" id="chx">${L() === 'ar' ? '→' : '←'}</button><div><b>${avHtml(S.partner.avatar, S.partner.gender)} ${esc(S.partner.name)}</b><small id="chty"></small></div></div><div id="chl" class="chl"></div><div id="cht" class="cht2" style="display:none"></div><div class="chbar"><button class="lv-b" id="chst">😊</button><input id="chin" maxlength="1000" placeholder="${T('typeMsg')}" autocomplete="off"><button class="lv-b" id="chmic">🎤</button><button class="lv-b go" id="chgo">➤</button></div>`;
+  document.body.appendChild(el); CH.el = el; CH.tray = false;
+  el.querySelector('#chx').onclick = chClose;
+  const inp = el.querySelector('#chin');
+  const send = async () => { const t = inp.value.trim(); if (!t) return; inp.value = ''; await chSend({ text: t }); };
+  el.querySelector('#chgo').onclick = send;
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') send(); });
+  inp.addEventListener('input', () => { if (Date.now() - CH.typT > 2500) { CH.typT = Date.now(); api('/chat/typing', {}); } });
+  el.querySelector('#chst').onclick = () => { CH.tray = !CH.tray; chTray(); };
+  el.querySelector('#cht').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; if (!canUse(b.dataset.id)) { toast('🔒'); return; } CH.tray = false; chTray(); chSend({ sticker: b.dataset.id }); });
+  el.querySelector('#chl').addEventListener('click', async (e) => {
+    const b = e.target.closest('.chv'); if (!b) return;
+    if (CH.audio) { CH.audio.pause(); CH.audio = null; document.querySelectorAll('.chv').forEach((x) => (x.textContent = '▶')); }
+    const j = await api('/chat/voice', { n: Number(b.dataset.n) }); if (j.error) { toast('✗'); return; }
+    const au = new Audio(j.d); CH.audio = au; b.textContent = '⏸'; au.onended = () => { b.textContent = '▶'; }; au.play().catch(() => toast('✗'));
+  });
+  el.querySelector('#chmic').onclick = async () => {
+    if (CH.rec) { chStopRec(false); return; }
+    if (!navigator.mediaDevices || !window.MediaRecorder) { toast(T('micDenied')); return; }
+    let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) { toast(T('micDenied')); return; }
+    const mt = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'].find((t) => MediaRecorder.isTypeSupported(t));
+    const mr = new MediaRecorder(stream, Object.assign({ audioBitsPerSecond: 16000 }, mt ? { mimeType: mt } : {})); const parts = []; const t0 = Date.now();
+    const r = { mr, stream, cancel: false, t: null }; CH.rec = r;
+    mr.ondataavailable = (e) => e.data.size && parts.push(e.data);
+    mr.onstop = () => {
+      if (r.cancel) return; const dur = Math.max(1, Math.round((Date.now() - t0) / 1000));
+      const fr = new FileReader(); fr.onload = async () => { const data = String(fr.result).replace(/^data:([^;,]*)/, (m, t) => 'data:' + (t || 'audio/webm').split(';')[0]); const ok = await chSend({ voice: { data: data.replace(/^data:application\/octet-stream/, 'data:audio/webm'), dur: Math.min(60, dur) } }); if (!ok) toast(T('voiceBig')); };
+      fr.readAsDataURL(new Blob(parts, { type: mr.mimeType || 'audio/webm' }));
+    };
+    mr.start(); const b = el.querySelector('#chmic'); b.classList.add('rec'); r.t = setInterval(() => { const s = Math.round((Date.now() - t0) / 1000); b.textContent = '⏹ ' + s; if (s >= 55) chStopRec(false); }, 500);
+  };
+  chLoad(); chTray();
+}
+function chatEvt(d) {
+  if (CH.el) { if (d.read) { CH.pSeen = Math.max(CH.pSeen, d.read); chDraw(); } else chLoad(); } else if (!d.read) { if (S && S.pair) { S.pair.chatUnread = (S.pair.chatUnread || 0) + 1; chBadge(); } if (navigator.vibrate) navigator.vibrate(50); refresh(); }
+}
+function chTyping() { if (!CH.el) return; const t = CH.el.querySelector('#chty'); t.textContent = T('typing'); clearTimeout(CH.tyShow); CH.tyShow = setTimeout(() => { t.textContent = ''; }, 3500); }
 const LV = { el: null, cv: null, ctx: null, color: '#e0457b', w: 5, buf: [], timer: null, auto: false, idle: null, text: false };
 function liveApply(ops) {
   const x = LV.ctx, W = LV.cv.width, H = LV.cv.height;
@@ -457,4 +529,4 @@ function liveRecv(d) {
   if (!LV.el) liveOpen(true, d.from); else if (LV.el.querySelector('#lvt')) LV.el.querySelector('#lvt').textContent = '✍️ ' + d.from;
   liveApply(d.ops); if (navigator.vibrate && d.ops.some((o) => o.t === 't')) navigator.vibrate(40);
   if (LV.auto) { clearTimeout(LV.idle); LV.idle = setTimeout(() => { if (LV.auto) liveClose(); }, 45000); }
-}
+        }
