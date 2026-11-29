@@ -170,3 +170,11 @@ h1{margin:0;text-align:center}.sub{color:var(--muted);text-align:center;margin:0
 .lfull .lcell.sr,.lfull .lcell.sg,.lfull .lcell.sy,.lfull .lcell.sb{background-image:none}
 .lfull .lcenter{background:conic-gradient(from 315deg,#f2c230 0 90deg,#2fb457 0 180deg,#e0412f 0 270deg,#2f8fe8 0)}
 .lfull .tk.p0{background:radial-gradient(circle at 35% 30%,#8ec5ff,#1e6fd0 55%,#0d3f85);outline:1px solid #07254f}.lfull .tk.p1{background:radial-gradient(circle at 35% 30%,#9df0b0,#27a04a 55%,#0f5e27);outline:1px solid #083d19}
+
+#ytbox{position:fixed;left:-300px;bottom:0;width:200px;height:200px;opacity:0;pointer-events:none;z-index:-1}
+.mbar{display:flex;align-items:center;gap:4px;flex-wrap:wrap;background:rgba(80,40,140,.9);color:#fff;border-radius:14px;padding:4px 6px;margin:6px auto;max-width:520px;direction:ltr;position:relative}
+.mbar button{border:0;background:rgba(255,255,255,.2);color:#fff;border-radius:10px;width:36px;height:34px;font-size:16px}
+.mbar .mt{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;padding:0 4px}
+.mlist{flex-basis:100%;max-height:180px;overflow:auto;display:flex;flex-direction:column;gap:3px}
+.mlist button{width:auto;height:auto;padding:6px 8px;text-align:start;font-size:12px}.mlist button.on{background:#ffd54f;color:#222}
+.lfull .mbar{margin:4px 8px;width:auto}
