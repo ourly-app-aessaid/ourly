@@ -462,6 +462,7 @@ window.addEventListener('popstate', (e) => {
   if (modal && modal.type !== 'ad') modal = null;
   if (S) render(); window.scrollTo(0, 0);
 });
+try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 if (token) { connect(); refresh(); } else render();
 // Returning from PayPal: ?pp=return&token=<orderId>. The server captures and verifies before crediting.
@@ -578,4 +579,4 @@ function liveRecv(d) {
   if (!LV.el) liveOpen(true, d.from); else if (LV.el.querySelector('#lvt')) LV.el.querySelector('#lvt').textContent = '✍️ ' + d.from;
   liveApply(d.ops); if (navigator.vibrate && d.ops.some((o) => o.t === 't')) navigator.vibrate(40);
   if (LV.auto) { clearTimeout(LV.idle); LV.idle = setTimeout(() => { if (LV.auto) liveClose(); }, 45000); }
-  }
+}
