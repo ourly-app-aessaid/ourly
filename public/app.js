@@ -184,7 +184,7 @@ function viewExpress() {
   const st = allSt.map((id) => `<button class="st ${canUse(id) ? '' : 'lock'}" data-a="${canUse(id) ? 'send' : 'stlock'}" data-k="sticker" data-v="${id}">${STICKERS[id]}</button>`).join('');
   return `<div class="card"><h3>💕 ${T('miss')}</h3>${miss}</div><div class="card"><h3>🤲 ${T('duas')}</h3>${duas}</div><div class="card"><h3>🌹 ${T('stickers')}</h3><div class="stickers">${st}</div><p class="sub" style="margin:8px 0 0;font-size:12px">${T('extraStickers')}</p></div>`;
 }
-const GAMES = [['xo', '❌⭕'], ['rps', '✊'], ['c4', '🔴'], ['memory', '🃏'], ['word', '🔤'], ['quiz', '💭'], ['draw', '🎨']];
+const GAMES = [['xo', '❌⭕'], ['rps', '✊'], ['c4', '🔴'], ['memory', '🃏'], ['word', '🔤'], ['quiz', '💭'], ['draw', '🎨'], ['ludo', '🎲']];
 function viewGames() {
   return `<div class="gcards">${GAMES.map(([k, i]) => `<button class="gc" data-a="screen" data-v="${k}"><i>${i}</i><b>${T('g_' + k)}</b><small>${T('d_' + k)}</small></button>`).join('')}</div>`;
 }
@@ -224,7 +224,7 @@ function viewModal() {
 // ----- screens -----
 function viewScreen() {
   const back = `<button class="back" data-a="screen" data-v="">${L() === 'ar' ? '→' : '←'} ${T('back')}</button>`;
-  const g = S.pair.games; const f = { daily: sDaily, xo: sXO, rps: sRPS, c4: sC4, memory: sMem, word: sWord, quiz: sQuiz, draw: sDraw }[screen];
+  const g = S.pair.games; const f = { daily: sDaily, xo: sXO, rps: sRPS, c4: sC4, memory: sMem, word: sWord, quiz: sQuiz, draw: sDraw, ludo: sLudo }[screen];
   return back + (screen === 'daily' ? '' : `<h1 style="font-size:22px">${T('g_' + screen)}</h1>`) + f(g[screen]);
 }
 const myIdx = () => S.pair.idx;
@@ -247,6 +247,38 @@ function sC4(s) {
   const cells = s.board.map((v, i) => `<button class="cell ${v === null ? '' : 'p' + v}" data-a="game" data-g="c4" data-col="${i % 7}"></button>`).join('');
   return `${scoreLine(s)}<div class="status">${turnStatus(s)}</div><div class="board c4">${cells}</div>${s.winner !== null ? `<button class="btn" data-a="game" data-g="c4" data-do="reset">${T('again')}</button>` : ''}`;
 }
+const LUDO_TRACK = (() => { const t = []; const add = (r, c) => t.push([r, c]); for (let c = 1; c <= 5; c++) add(6, c); for (let r = 5; r >= 0; r--) add(r, 6); add(0, 7); add(0, 8); for (let r = 1; r <= 5; r++) add(r, 8); for (let c = 9; c <= 14; c++) add(6, c); add(7, 14); add(8, 14); for (let c = 13; c >= 9; c--) add(8, c); for (let r = 9; r <= 14; r++) add(r, 8); add(14, 7); add(14, 6); for (let r = 13; r >= 9; r--) add(r, 6); for (let c = 5; c >= 0; c--) add(8, c); add(7, 0); add(6, 0); return t; })();
+const LUDO_START = [0, 26], LUDO_SAFE = [0, 8, 13, 21, 26, 34, 39, 47];
+const LUDO_BASE = [[[2, 2], [2, 3], [3, 2], [3, 3]], [[11, 11], [11, 12], [12, 11], [12, 12]]];
+const LUDO_LANE = [[1, 2, 3, 4, 5].map((c) => [7, c]), [13, 12, 11, 10, 9].map((c) => [7, c])];
+function ludoXY(p, t, pos) { return pos < 0 ? LUDO_BASE[p][t] : pos <= 50 ? LUDO_TRACK[(LUDO_START[p] + pos) % 52] : LUDO_LANE[p][pos - 51]; }
+function sLudo(s) {
+  const me = myIdx(), cells = {};
+  const put = (r, c, cls) => { const k = r + ',' + c; cells[k] = (cells[k] || '') + ' ' + cls; };
+  LUDO_TRACK.forEach(([r, c], i) => put(r, c, 'lt' + (LUDO_SAFE.includes(i) ? ' ls' : '') + (i === 0 ? ' s0' : i === 26 ? ' s1' : '')));
+  LUDO_LANE.forEach((l, p) => l.forEach(([r, c]) => put(r, c, 'll l' + p)));
+  LUDO_BASE.forEach((l, p) => l.forEach(([r, c]) => put(r, c, 'lb b' + p)));
+  put(7, 7, 'lc');
+  const toks = {};
+  [0, 1].forEach((p) => s.tok[p].forEach((pos, t) => { if (pos === 56) return; const [r, c] = ludoXY(p, t, pos); (toks[r + ',' + c] = toks[r + ',' + c] || []).push({ p, t, can: p === me && s.legal.includes(t) }); }));
+  let g = '';
+  for (let r = 0; r < 15; r++) for (let c = 0; c < 15; c++) {
+    const k = r + ',' + c, tk = toks[k] || [];
+    const inner = tk.map((x) => x.can ? `<button class="tk p${x.p} can" data-a="game" data-g="ludo" data-do="move" data-t="${x.t}"></button>` : `<i class="tk p${x.p}"></i>`).join('');
+    g += `<div class="lcell ${cells[k] || ''}${tk.length > 1 ? ' multi' : ''}">${inner}</div>`;
+  }
+  const home = (p) => s.tok[p].filter((q) => q === 56).length;
+  const mine = s.turn === me;
+  let msg;
+  if (s.winner !== null) msg = endStatus(s);
+  else if (s.dice !== null) msg = mine ? '👆 ' + T('ludoPick') : '⏳ ' + T('theirTurn');
+  else msg = mine ? '🎲 ' + T('yourTurn') : '⏳ ' + T('theirTurn');
+  const L2 = s.last; let note = '';
+  if (L2) { const who = L2.p === me ? T('you') : esc(S.partner.name); note = `${who}: 🎲 <b>${L2.d}</b>` + (L2.note === 'none' ? ' · ' + T('ludoNone') : L2.note === 'sixes' ? ' · ' + T('ludoSixes') : '') + (L2.cap ? ' · 💥 ' + T('ludoCap') : ''); }
+  const roll = s.winner === null && mine && s.dice === null ? `<button class="btn" data-a="game" data-g="ludo" data-do="roll">🎲 ${T('roll')}</button>` : '';
+  return `${scoreLine(s)}<div class="status">${msg}</div><div class="lnote">${note}</div><div class="lboard">${g}</div><div class="lhome"><span class="tk p${me}"></span> ${T('ludoHome')} <b>${home(me)}/4</b> · <span class="tk p${1 - me}"></span> <b>${home(1 - me)}/4</b></div>${roll}${s.winner !== null ? `<button class="btn" data-a="game" data-g="ludo" data-do="reset">${T('again')}</button>` : ''}`;
+}
+
 const RPSE = ['✊', '✋', '✌️'], RPSN = ['rock', 'paper', 'scissors'];
 function sRPS(s) {
   let h = scoreLine(s);
@@ -350,7 +382,7 @@ const A = {
   },
   gotoshop() { tab = 'shop'; render(); },
   dailysend() { api('/daily', { text: $('#dans').value }); },
-  game(el) { const d = el.dataset; const b = { game: d.g }; if (d.i !== undefined) b.i = +d.i; if (d.col !== undefined) b.col = +d.col; if (d.c !== undefined) b.c = +d.c; if (d.do) b.do = d.do; if (d.ch) b.ch = d.ch; api('/game', b); },
+  game(el) { const d = el.dataset; const b = { game: d.g }; if (d.i !== undefined) b.i = +d.i; if (d.col !== undefined) b.col = +d.col; if (d.c !== undefined) b.c = +d.c; if (d.do) b.do = d.do; if (d.ch) b.ch = d.ch; if (d.t !== undefined) b.t = +d.t; api('/game', b); },
   setword() { api('/game', { game: 'word', do: 'set', word: $('#wd').value }); },
   async quiz(el) {
     const i = +el.dataset.i;
@@ -527,4 +559,4 @@ function liveRecv(d) {
   if (!LV.el) liveOpen(true, d.from); else if (LV.el.querySelector('#lvt')) LV.el.querySelector('#lvt').textContent = '✍️ ' + d.from;
   liveApply(d.ops); if (navigator.vibrate && d.ops.some((o) => o.t === 't')) navigator.vibrate(40);
   if (LV.auto) { clearTimeout(LV.idle); LV.idle = setTimeout(() => { if (LV.auto) liveClose(); }, 45000); }
-}
+  }
