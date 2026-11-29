@@ -153,7 +153,10 @@ const INIT = {
   word: () => ({ phase: 'set', setter: 0, word: [], guessed: [], wrong: 0, score: [0, 0] }),
   quiz: () => ({ qs: shuffle([...QUIZ_OPTS.keys()]).slice(0, 5), ans: [{}, {}] }),
   draw: () => ({ strokes: [] }),
+  ludo: () => ({ tok: [[-1, -1, -1, -1], [-1, -1, -1, -1]], turn: 0, dice: null, last: null, sixes: 0, winner: null, score: [0, 0], starter: 0 }),
 };
+const LUDO_START = [0, 26], LUDO_SAFE = new Set([0, 8, 13, 21, 26, 34, 39, 47]);
+const ludoLegal = (toks, d) => toks.map((pos, t) => (pos < 0 ? (d === 6 ? t : -1) : (pos + d <= 56 ? t : -1))).filter((t) => t >= 0);
 function G(pair, g) {
   pair.games = pair.games || {};
   if (!pair.games[g]) pair.games[g] = INIT[g]();
@@ -247,6 +250,27 @@ function gameAct(pair, uid, g, a) {
     const pts = a.pts.map((v) => Math.max(0, Math.min(1, +v || 0)));
     s.strokes.push({ by: p, c: a.c, w: Math.max(1, Math.min(24, a.w | 0 || 4)), pts });
     if (s.strokes.length > 300) s.strokes.shift();
+  } else if (g === 'ludo') {
+    if (a.do === 'reset') { const sc = s.score, st = s.starter ^ 1; Object.assign(s, INIT.ludo(), { score: sc, starter: st, turn: st }); return {}; }
+    if (s.winner !== null || s.turn !== p) return fail('invalid');
+    if (a.do === 'roll') {
+      if (s.dice !== null) return fail('invalid');
+      const d = 1 + crypto.randomInt(6); s.dice = d; s.sixes = d === 6 ? s.sixes + 1 : 0;
+      if (s.sixes >= 3) { s.last = { p, d, note: 'sixes' }; s.dice = null; s.sixes = 0; s.turn ^= 1; }
+      else if (!ludoLegal(s.tok[p], d).length) { s.last = { p, d, note: 'none' }; s.dice = null; if (d !== 6) { s.sixes = 0; s.turn ^= 1; } }
+      else s.last = { p, d };
+    } else if (a.do === 'move') {
+      const t = a.t | 0, d = s.dice;
+      if (d === null || !ludoLegal(s.tok[p], d).includes(t)) return fail('invalid');
+      const np = s.tok[p][t] < 0 ? 0 : s.tok[p][t] + d; s.tok[p][t] = np; let cap = false;
+      if (np <= 50) {
+        const ab = (LUDO_START[p] + np) % 52;
+        if (!LUDO_SAFE.has(ab)) s.tok[1 - p] = s.tok[1 - p].map((q) => { if (q >= 0 && q <= 50 && (LUDO_START[1 - p] + q) % 52 === ab) { cap = true; return -1; } return q; });
+      }
+      s.dice = null; s.last = { p, d, t, cap };
+      if (s.tok[p].every((q) => q === 56)) { s.winner = p; s.score[p]++; }
+      else if (d !== 6) { s.sixes = 0; s.turn ^= 1; }
+    } else return fail('invalid');
   } else return fail('unknown game');
   mark(pair, uid, 'game');
   return {};
@@ -276,6 +300,7 @@ function gameView(pair, uid) {
       if (!(s.finished[0] && s.finished[1])) s.ans[1 - p] = {};
       s.both = s.finished[0] && s.finished[1];
     }
+    if (g === 'ludo') s.legal = s.dice !== null && s.turn === p && s.winner === null ? ludoLegal(s.tok[p], s.dice) : [];
     out[g] = s;
   }
   return out;
