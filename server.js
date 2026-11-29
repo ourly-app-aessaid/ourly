@@ -1,5 +1,5 @@
 'use strict';
-// App (placeholder name) - zero-dependency server: static files + JSON API + Server-Sent Events.
+// AR شريكي - zero-dependency server: static files + JSON API + Server-Sent Events.
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -332,6 +332,14 @@ async function api(req, res, url) {
   u.lastSeen = now();
   const pair = u.pairId && db.pairs[u.pairId];
 
+  if (p === '/api/admin/stats') { // owner only: ADMIN_EMAIL (comma-separated). Never returns password hashes, tokens or codes.
+    const admins = String(process.env.ADMIN_EMAIL || '').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean);
+    if (!admins.includes(String(u.email || '').toLowerCase())) return json(res, 404, { error: 'none' });
+    const all = Object.values(db.users), t = now(), day = 86400000;
+    const byDay = {}; for (const x of all) { const d = new Date(x.created || 0).toISOString().slice(0, 10); byDay[d] = (byDay[d] || 0) + 1; }
+    return json(res, 200, { stats: { users: all.length, pairs: Object.keys(db.pairs).length, paired: all.filter((x) => x.pairId).length, active24h: all.filter((x) => t - (x.lastSeen || 0) < day).length, active7d: all.filter((x) => t - (x.lastSeen || 0) < 7 * day).length, orders: Object.keys(db.orders || {}).length, signupsByDay: byDay, storage: store.kind },
+      users: all.sort((a, b) => (b.created || 0) - (a.created || 0)).map((x) => ({ name: x.name, email: x.email, created: x.created, lastSeen: x.lastSeen, paired: !!x.pairId, lang: x.lang, coins: x.coins })) });
+  }
   if (p === '/api/events') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
     res.write('retry: 2000\n\n');
@@ -457,7 +465,7 @@ const srv = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   try {
     if (url.pathname.startsWith('/api/')) return await api(req, res, url);
-    let f = path.normalize(path.join(PUB, url.pathname === '/' ? 'index.html' : url.pathname));
+    let f = path.normalize(path.join(PUB, url.pathname === '/' ? 'index.html' : url.pathname === '/admin' ? 'admin.html' : url.pathname));
     if (!f.startsWith(PUB) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) f = path.join(PUB, 'index.html');
     res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
     fs.createReadStream(f).pipe(res);
