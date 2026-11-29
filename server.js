@@ -13,12 +13,14 @@ const clientIp = (req) => String(req.headers['cf-connecting-ip'] || req.headers[
 
 // ---------- storage (adapter in store.js; sqlite by default) ----------
 const store = require('./store')(DATA_DIR);
-let db = store.load(); db.users = db.users || {}; db.pairs = db.pairs || {}; db.orders = db.orders || {};
+let db = { users: {}, pairs: {}, orders: {} };
+const ready = Promise.resolve(store.init ? store.init() : store.load()).then((o) => { db = o || db; db.users = db.users || {}; db.pairs = db.pairs || {}; db.orders = db.orders || {}; });
 let saveT = null;
-function flush() { try { store.save(db); } catch (e) { console.error('save failed', e.message); } }
+function flush() { try { return Promise.resolve(store.save(db)).catch((e) => console.error('save failed', e.message)); } catch (e) { console.error('save failed', e.message); return Promise.resolve(); } }
 function save() { clearTimeout(saveT); saveT = setTimeout(flush, 300); }
-process.on('SIGTERM', () => { flush(); process.exit(0); });
-process.on('SIGINT', () => { flush(); process.exit(0); });
+const bye = () => { Promise.race([flush(), new Promise((r) => setTimeout(r, 4000))]).then(() => process.exit(0)); };
+process.on('SIGTERM', bye);
+process.on('SIGINT', bye);
 const rid = (n = 12) => crypto.randomBytes(n).toString('hex');
 const now = () => Date.now();
 const today = () => new Date().toISOString().slice(0, 10);
@@ -451,7 +453,7 @@ async function api(req, res, url) {
 
 // ---------- static ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.png': 'image/png' };
-http.createServer(async (req, res) => {
+const srv = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   try {
     if (url.pathname.startsWith('/api/')) return await api(req, res, url);
@@ -460,4 +462,5 @@ http.createServer(async (req, res) => {
     res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
     fs.createReadStream(f).pipe(res);
   } catch (e) { console.error(e); if (!res.headersSent) json(res, 500, { error: 'server' }); }
-}).listen(PORT, () => console.log('Ourly prototype on http://localhost:' + PORT));
+});
+ready.then(() => srv.listen(PORT, () => console.log('Ourly prototype on http://localhost:' + PORT + ' (storage: ' + store.kind + ')')), (e) => { console.error('storage init failed:', e.message); process.exit(1); });
