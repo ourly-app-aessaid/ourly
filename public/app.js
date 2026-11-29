@@ -256,6 +256,7 @@ const PIPS = [[], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 
 const die = (n, big) => `<span class="die${big ? ' big' : ''}">${Array.from({ length: 9 }, (_, i) => `<i${PIPS[n].includes(i) ? ' class="on"' : ''}></i>`).join('')}</span>`;
 function sLudo(s) {
   const me = myIdx(), cells = {};
+  const fig = (p) => ((p === me ? S.me.gender : S.partner.gender) === 'f' ? '🦌' : '🦁');
   const put = (r, c, cls) => { const k = r + ',' + c; cells[k] = (cells[k] || '') + ' ' + cls; };
   for (let r = 0; r < 15; r++) for (let c = 0; c < 15; c++) { const q = r < 6 && c < 6 ? 'qr' : r < 6 && c > 8 ? 'qg' : r > 8 && c > 8 ? 'qy' : r > 8 && c < 6 ? 'qb' : ''; if (q) put(r, c, 'lq ' + q); }
   const SC = { 0: 'sr', 13: 'sg', 26: 'sy', 39: 'sb' };
@@ -269,7 +270,7 @@ function sLudo(s) {
   let g = '';
   for (let r = 0; r < 15; r++) for (let c = 0; c < 15; c++) {
     const k = r + ',' + c, tk = toks[k] || [];
-    const inner = tk.map((x) => x.can ? `<button class="tk p${x.p} can" data-a="game" data-g="ludo" data-do="move" data-t="${x.t}"></button>` : `<i class="tk p${x.p}"></i>`).join('');
+    const inner = tk.map((x) => x.can ? `<button class="tk p${x.p} can" data-a="game" data-g="ludo" data-do="move" data-t="${x.t}">${fig(x.p)}</button>` : `<i class="tk p${x.p}">${fig(x.p)}</i>`).join('');
     g += `<div class="lcell ${cells[k] || ''}${tk.length > 1 ? ' multi' : ''}">${inner}</div>`;
   }
   const home = (p) => s.tok[p].filter((q) => q === 56).length;
@@ -281,7 +282,7 @@ function sLudo(s) {
   const L2 = s.last; let note = '';
   if (L2) { const who = L2.p === me ? T('you') : esc(S.partner.name); note = `${who}: ${die(L2.d, true)}` + (L2.note === 'none' ? ' · ' + T('ludoNone') : L2.note === 'sixes' ? ' · ' + T('ludoSixes') : '') + (L2.cap ? ' · 💥 ' + T('ludoCap') : ''); }
   const roll = s.winner === null && mine && s.dice === null ? `<button class="btn" data-a="game" data-g="ludo" data-do="roll">${die(5)} ${T('roll')}</button>` : '';
-  return `${scoreLine(s)}<div class="status">${msg}</div><div class="lnote">${note}</div><div class="lboard">${g}</div><div class="lhome"><span class="tk p${me}"></span> ${T('ludoHome')} <b>${home(me)}/4</b> · <span class="tk p${1 - me}"></span> <b>${home(1 - me)}/4</b></div>${roll}${s.winner !== null ? `<button class="btn" data-a="game" data-g="ludo" data-do="reset">${T('again')}</button>` : ''}`;
+  return `${scoreLine(s)}<div class="status">${msg}</div><div class="lnote">${note}</div><div class="lboard">${g}</div><div class="lhome"><span class="tk p${me}">${fig(me)}</span> ${T('ludoHome')} <b>${home(me)}/4</b> · <span class="tk p${1 - me}">${fig(1 - me)}</span> <b>${home(1 - me)}/4</b></div>${roll}${s.winner !== null ? `<button class="btn" data-a="game" data-g="ludo" data-do="reset">${T('again')}</button>` : ''}`;
 }
 
 const RPSE = ['✊', '✋', '✌️'], RPSN = ['rock', 'paper', 'scissors'];
@@ -575,4 +576,4 @@ function liveRecv(d) {
   if (!LV.el) liveOpen(true, d.from); else if (LV.el.querySelector('#lvt')) LV.el.querySelector('#lvt').textContent = '✍️ ' + d.from;
   liveApply(d.ops); if (navigator.vibrate && d.ops.some((o) => o.t === 't')) navigator.vibrate(40);
   if (LV.auto) { clearTimeout(LV.idle); LV.idle = setTimeout(() => { if (LV.auto) liveClose(); }, 45000); }
-  }
+}
