@@ -1,5 +1,7 @@
 'use strict';
 let S = null, tab = 'home', screen = null, token = localStorage.token || '';
+const _qc = new URLSearchParams(location.search).get('code'); if (_qc) { sessionStorage.invcode = _qc.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12); history.replaceState(null, '', location.pathname); }
+const avHtml = (img, g) => (img ? `<img src="${img}" alt="">` : g === 'f' ? '👩' : '👨');
 let lang = localStorage.lang || 'ar', gender = 'm', relation = 'couple', modal = null, errMsg = '';
 let quiz = { self: null }, draw = { color: '#ff7a8a', w: 5, cur: null }, adLeft = 0, timers = {};
 const $ = (s) => document.querySelector(s);
@@ -120,11 +122,11 @@ function viewOnboard() {
 function topLang() { return `<span class="lg">${['ar', 'en', 'fr'].map((c) => `<button class="${L() === c ? 'on' : ''}" data-a="profilelang" data-v="${c}">${c.toUpperCase()}</button>`).join('')}</span>`; }
 function viewPairing() {
   let h = `<div class="top"><span class="logo">${APP_NAME[L()]}</span>${topLang()}</div><div class="main">`;
-  h += `<div class="card"><h3>${T('myCode')}</h3><div class="code">${esc(S.me.code)}</div><p class="sub" style="margin:8px 0">${T('myCodeHint')}</p><button class="btn ghost" data-a="copycode">${T('copy')}</button></div>`;
+  h += `<div class="card"><h3>${T('myCode')}</h3><div class="code">${esc(S.me.code)}</div><p class="sub" style="margin:8px 0">${T('myCodeHint')}</p><div class="row"><button class="btn ghost" data-a="copycode">${T('copy')}</button><button class="btn" data-a="invite">${T('inviteWa')}</button></div></div>`;
   if (S.incoming) h += `<div class="card hero" style="flex-direction:column;align-items:stretch"><b>${esc(S.incoming.name)} ${T('wants')}</b><small>${S.incoming.type === 'couple' ? T('couple') : T('friends')}</small>
     <div class="row" style="margin-top:8px"><button class="btn ghost" data-a="accept">${T('accept')}</button><button class="btn ghost" data-a="decline">${T('decline')}</button></div></div>`;
   if (S.outgoing) h += `<div class="card"><b>${T('waiting')} ${esc(S.outgoing.name)}…</b><button class="btn ghost" style="margin-top:8px" data-a="cancelreq">${T('cancel')}</button></div>`;
-  else h += `<div class="card"><h3>${T('partnerCode')}</h3><input id="pc" dir="ltr" placeholder="XXXX-XXXX" style="text-align:center;letter-spacing:2px;text-transform:uppercase">
+  else h += `<div class="card"><h3>${T('partnerCode')}</h3><input id="pc" dir="ltr" value="${esc(sessionStorage.invcode || '')}" placeholder="XXXX-XXXX" style="text-align:center;letter-spacing:2px;text-transform:uppercase">
     <h3 style="margin-top:12px">${T('relation')}</h3><div class="chips"><button class="chip ${relation === 'couple' ? 'on' : ''}" data-a="setrel" data-v="couple">${T('couple')}</button><button class="chip ${relation === 'friends' ? 'on' : ''}" data-a="setrel" data-v="friends">${T('friends')}</button></div>
     ${errMsg ? `<p style="color:#d33;margin:8px 0 0">${errMsg}</p>` : ''}<button class="btn" style="margin-top:12px" data-a="request">${T('connect')}</button><p class="sub" style="margin-top:8px">${T('inviteHint')}</p></div>`;
   h += `<div class="card"><div class="chips">${['ar', 'en', 'fr'].map((c) => `<button class="chip ${L() === c ? 'on' : ''}" data-a="profilelang" data-v="${c}">${{ ar: 'العربية', en: 'English', fr: 'Français' }[c]}</button>`).join('')}</div></div>`;
@@ -157,12 +159,12 @@ function viewHome() {
   const seen = P.online ? `<span class="dot"></span>${T('online')}` : `<span class="dot off"></span>${P.lastSeen ? T('lastSeen') + ' ' + ago(P.lastSeen) : T('never')}`;
   const cats = pr.cats.map((c) => { const me = pr.done.me.includes(c), pa = pr.done.partner.includes(c); return `<span class="${me && pa ? 'both' : me ? 'me' : ''}">${me ? '✓' : '○'}${pa ? '✓' : '○'} ${T('cat' + c)}</span>`; }).join('');
   const dq = pr.daily;
-  return `<div class="card hero"><div class="avatar">${P.gender === 'f' ? '👩' : '👨'}</div><div><b>${esc(P.name)}</b><small>${partnerTerm().replace(/^(my|mon|ma) /, '')}</small><small>${seen}</small></div></div>
+  return `${pr.photo ? `<img class="couple" src="${pr.photo}" alt="">` : ''}<div class="card hero"><div class="avatar">${avHtml(P.avatar, P.gender)}</div><div><b>${esc(P.name)}</b><small>${partnerTerm().replace(/^(my|mon|ma) /, '')}</small><small>${seen}</small></div></div>
   <div class="card"><h3>🕒 ${T('localTime')}</h3><div class="clocks"><div class="clock"><small>${T('you')} · ${fmtDay(S.me.tz)}</small><b>${fmtTime(S.me.tz)}</b></div><div class="clock"><small>${esc(P.name)} · ${fmtDay(P.tz)}</small><b>${fmtTime(P.tz)}</b></div></div></div>
   <div class="card"><div class="row"><div class="stat"><div class="n">🔥 ${pr.streak}</div><small>${T('streak')}</small></div><div class="stat">${ring(pr.completeness)}<small>${T('badge')}</small></div></div><div class="cats" style="margin-top:8px">${cats}</div></div>
   <button class="btn big ${window.pulseHome ? 'pulse' : ''}" data-a="tap">${T('thinking')}</button>
   ${last ? `<div class="card ${window.pulseHome ? 'pulse' : ''}"><h3>${T('lastMsg')} · ${ago(last.ts)}</h3><div class="${last.kind === 'sticker' || last.kind === 'gift' ? 'big-emoji' : ''}" style="line-height:1.7">${esc(itemText(last))}</div></div>` : ''}
-  <button class="card" style="text-align:start" data-a="screen" data-v="daily"><h3>❓ ${T('daily')}</h3><b>${esc(pick({ ar: DAILY_Q[dq.q][0], en: DAILY_Q[dq.q][1], fr: DAILY_Q[dq.q][2] }))}</b><div class="sub" style="text-align:start;margin-top:4px">${dq.both ? '✅ ' + T('dailyBoth') : dq.mine ? '⏳ ' + T('dailyWait') : dq.answered ? '💬 ' + esc(P.name) + ' ✓' : ''}</div></button>
+  <button class="card" style="text-align:start" data-a="screen" data-v="daily"><h3>❓ ${T('daily')}</h3><b>${esc(pick({ ar: DAILY_Q[dq.q][0], en: DAILY_Q[dq.q][1], fr: DAILY_Q[dq.q][2] }))}</b><div class="sub" style="text-align:start;margin-top:4px">${dq.both ? '✅ ' + T('dailyBoth') + ' · 🪙 ' + T('dailyReward') : dq.mine ? '⏳ ' + T('dailyWait') : dq.answered ? '💬 ' + esc(P.name) + ' ✓' : ''}</div></button>
   ${countdown()}`;
 }
 function viewExpress() {
@@ -193,6 +195,9 @@ function viewShop() {
 }
 function viewMe() {
   return `<div class="card"><h3>${T('myCode')}</h3><div class="code">${esc(S.me.code)}</div><p class="sub" style="margin:8px 0">${T('myCodeHint')}</p></div>
+  <div class="card"><h3>📷 ${T('photos')}</h3><div class="row" style="align-items:center"><div class="avatar" style="background:#eee;width:56px;height:56px;flex:none">${avHtml(S.me.avatar, S.me.gender)}</div><button class="btn ghost small" data-a="pickphoto" data-v="me">${T('myPhoto')}</button>${S.me.avatar ? `<button class="btn ghost small" data-a="delphoto" data-v="me">✕</button>` : ''}</div>
+   ${S.pair ? `<div style="margin-top:10px">${S.pair.photo ? `<img class="couple" src="${S.pair.photo}" alt="">` : ''}<div class="row"><button class="btn ghost small" data-a="pickphoto" data-v="couple">${T('couplePhoto')}</button>${S.pair.photo ? `<button class="btn ghost small" data-a="delphoto" data-v="couple">✕</button>` : ''}</div></div>` : ''}
+   <button class="btn ghost small" style="margin-top:10px" data-a="invite">${T('inviteWa')}</button></div>
   <div class="card"><h3>${T('name')}</h3><div class="row"><input id="myname" value="${esc(S.me.name)}" maxlength="24"><button class="btn small" data-a="savename">${T('save')}</button></div>
    <h3 style="margin-top:12px">${T('language')}</h3><div class="chips">${['ar', 'en', 'fr'].map((c) => `<button class="chip ${L() === c ? 'on' : ''}" data-a="profilelang" data-v="${c}">${{ ar: 'العربية', en: 'English', fr: 'Français' }[c]}</button>`).join('')}</div>
    <h3 style="margin-top:12px">${T('iam')}</h3><div class="chips"><button class="chip ${S.me.gender === 'm' ? 'on' : ''}" data-a="profilegender" data-v="m">${T('male')}</button><button class="chip ${S.me.gender === 'f' ? 'on' : ''}" data-a="profilegender" data-v="f">${T('female')}</button></div></div>
@@ -357,6 +362,28 @@ const A = {
     if (r.error) return toast('✗');
     toast((STICKERS[el.dataset.v]) + ' ' + T('sentGiftTo') + (r.giftNote === 'badge' ? ' · ' + T('newBadge') : r.giftNote === 'freegift' ? ' · ' + T('freeEarned') : ''));
   },
+  invite() {
+    const url = location.origin + '/?code=' + encodeURIComponent(S.me.code);
+    const msg = { ar: `انضم إليّ في تطبيق AR شريكي 💞 رمزي: ${S.me.code}\n${url}`, en: `Join me on AR شريكي 💞 My code: ${S.me.code}\n${url}`, fr: `Rejoins-moi sur AR شريكي 💞 Mon code : ${S.me.code}\n${url}` }[L()];
+    window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
+  },
+  pickphoto(el) {
+    const kind = el.dataset.v, side = kind === 'me' ? 192 : 720, q = kind === 'me' ? 0.8 : 0.72;
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+    inp.onchange = () => {
+      const f = inp.files[0]; if (!f) return;
+      const img = new Image(); img.onload = async () => {
+        const c = document.createElement('canvas'); let w = img.width, h = img.height, sx = 0, sy = 0;
+        if (kind === 'me') { const m = Math.min(w, h); sx = (w - m) / 2; sy = (h - m) / 2; w = h = m; c.width = c.height = side; c.getContext('2d').drawImage(img, sx, sy, m, m, 0, 0, side, side); }
+        else { const k = Math.min(1, side / Math.max(w, h)); c.width = Math.round(w * k); c.height = Math.round(h * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); }
+        const data = c.toDataURL('image/jpeg', q); URL.revokeObjectURL(img.src);
+        const r = await api('/photo', { kind, data }); toast(r && r.error ? '✗' : '✓');
+      };
+      img.onerror = () => toast('✗'); img.src = URL.createObjectURL(f);
+    };
+    inp.click();
+  },
+  async delphoto(el) { await api('/photo', { kind: el.dataset.v, data: '' }); },
   savename() { api('/profile', { name: $('#myname').value }); },
   profilelang(el) { lang = el.dataset.v; localStorage.lang = lang; api('/profile', { lang }); },
   profilegender(el) { api('/profile', { gender: el.dataset.v }); },
