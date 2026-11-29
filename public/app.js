@@ -55,7 +55,21 @@ function notifyNew() {
     lastItem = m.id; localStorage.lastItem = m.id;
   }
 }
-function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(timers.toast); timers.toast = setTimeout(() => el.classList.remove('on'), 3200); }
+// ----- synthesized sounds (WebAudio, no assets) -----
+const SFX = { ctx: null, muted: localStorage.mute === '1' };
+function sfxCtx() { if (!SFX.ctx) { const C = window.AudioContext || window.webkitAudioContext; if (!C) return null; try { SFX.ctx = new C(); } catch (e) { return null; } } if (SFX.ctx.state === 'suspended') SFX.ctx.resume(); return SFX.ctx; }
+function tone(f0, f1, dur, type, vol, at) { const c = sfxCtx(); if (!c || SFX.muted) return; const t = c.currentTime + (at || 0); const o = c.createOscillator(), g = c.createGain(); o.type = type || 'sine'; o.frequency.setValueAtTime(f0, t); if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + dur); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol || 0.2, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + dur + 0.02); SFX.n = (SFX.n || 0) + 1; }
+function noise(dur, vol, at, hp) { const c = sfxCtx(); if (!c || SFX.muted) return; const t = c.currentTime + (at || 0), n = Math.floor(c.sampleRate * dur), b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n); const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = b; f.type = 'highpass'; f.frequency.value = hp || 1500; g.gain.value = vol || 0.2; s.connect(f); f.connect(g); g.connect(c.destination); s.start(t); SFX.n = (SFX.n || 0) + 1; }
+function sfx(k) {
+  if (SFX.muted) return;
+  if (k === 'roll') { for (let i = 0; i < 7; i++) { noise(0.05, 0.22, i * 0.075, 900 + (i % 3) * 500); tone(180 + (i % 2) * 60, 120, 0.05, 'triangle', 0.12, i * 0.075); } }
+  else if (k === 'step') { tone(520, 330, 0.07, 'triangle', 0.18); }
+  else if (k === 'cap') { tone(300, 70, 0.28, 'sawtooth', 0.2); noise(0.18, 0.25, 0, 500); }
+  else if (k === 'win') { [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, f, 0.22, 'square', 0.12, i * 0.14)); }
+  else if (k === 'pop') { tone(700, 1250, 0.09, 'sine', 0.22); tone(1250, 1250, 0.08, 'sine', 0.12, 0.09); }
+}
+document.addEventListener('pointerdown', () => sfxCtx(), { once: true });
+function toast(t) { sfx('pop'); const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(timers.toast); timers.toast = setTimeout(() => el.classList.remove('on'), 3200); }
 
 // ----- wording helpers -----
 function partnerTerm() { return TERM(L(), S.partner.gender, S.pair.type); }
@@ -262,6 +276,7 @@ const LU = { shown: null, target: null, timer: null, mover: null };
 function luStep() { // move one token one square toward its new place, then redraw (square by square animation)
   const sh = LU.shown, tg = LU.target; let moved = false;
   if (sh && tg) for (let p = 0; p < 2 && !moved; p++) for (let t = 0; t < 4 && !moved; t++) if (sh[p][t] < tg[p][t]) { sh[p][t] = sh[p][t] < 0 ? 0 : sh[p][t] + 1; LU.mover = { p, t }; moved = true; }
+  if (moved) sfx('step');
   if (!moved) { clearInterval(LU.timer); LU.timer = null; LU.mover = null; if (tg) LU.shown = JSON.parse(JSON.stringify(tg)); }
   if (screen === 'ludo') render();
 }
@@ -281,6 +296,7 @@ function sLudo(s) {
   LU.target = s.tok;
   if (!LU.timer && s.tok.some((row, p) => row.some((v, t) => v > LU.shown[p][t]))) LU.timer = setInterval(luStep, 170);
   if (!LU.timer && JSON.stringify(LU.shown) !== JSON.stringify(s.tok)) LU.shown = JSON.parse(JSON.stringify(s.tok));
+  { const key = JSON.stringify([s.last, s.dice, s.winner]); if (LU.key !== undefined && key !== LU.key) { if (s.last && (!LU.lk || JSON.stringify(LU.lk) !== JSON.stringify(s.last))) { if (s.last.t === undefined) sfx('roll'); if (s.last.cap) setTimeout(() => sfx('cap'), 700); } if (s.winner !== null && LU.win !== s.winner) setTimeout(() => sfx('win'), 700); } LU.key = key; LU.lk = s.last; LU.win = s.winner; }
   const toks = {};
   [0, 1].forEach((p) => LU.shown[p].forEach((pos, t) => { if (pos === 56) return; const [r, c] = ludoXY(p, t, pos); (toks[r + ',' + c] = toks[r + ',' + c] || []).push({ p, t, can: p === me && !LU.timer && s.legal.includes(t), hop: !!(LU.timer && LU.mover && LU.mover.p === p && LU.mover.t === t) }); }));
   let g = '';
@@ -303,7 +319,7 @@ function sLudo(s) {
   const canRoll = s.winner === null && mine && s.dice === null;
   const dieFor = (p) => (p === me && canRoll ? `<button class="ldp rollbtn" data-a="game" data-g="ludo" data-do="roll" aria-label="${T('roll')}">${die(0, true)}</button>` : L2 && L2.p === p ? `<span class="ldp">${die(L2.d, true)}</span>` : '<span class="ldp"></span>');
   const mini = (p, nm, av, on, side) => `<div class="lside ${side}${on ? ' on' : ''}"><div class="lrow">${side === 'me' ? `<span class="lav c${p}">${av}</span>${dieFor(p)}` : `${dieFor(p)}<span class="lav c${p}">${av}</span>`}</div><div class="lnm">${nm} <small>${fig(p)} ${home(p)}/4</small></div></div>`;
-  const setp = window.luSet ? `<div class="lsetp">${['ar', 'en', 'fr'].map((c) => `<button class="${L() === c ? 'on' : ''}" data-a="profilelang" data-v="${c}">${{ ar: 'العربية', en: 'English', fr: 'Français' }[c]}</button>`).join('')}${s.winner === null ? '' : ''}<button data-a="game" data-g="ludo" data-do="reset">${T('again')}</button></div>` : '';
+  const setp = window.luSet ? `<div class="lsetp">${['ar', 'en', 'fr'].map((c) => `<button class="${L() === c ? 'on' : ''}" data-a="profilelang" data-v="${c}">${{ ar: 'العربية', en: 'English', fr: 'Français' }[c]}</button>`).join('')}${s.winner === null ? '' : ''}<button data-a="sfxtoggle">${SFX.muted ? '🔇' : '🔊'} ${{ ar: 'الصوت', en: 'Sound', fr: 'Son' }[L()]}</button><button data-a="game" data-g="ludo" data-do="reset">${T('again')}</button></div>` : '';
   return `<div class="lscreen"><div class="ltop"><div class="lbtns"><button class="lib" data-a="screen" data-v="">🚪</button><button class="lib" data-a="lset">⚙️</button></div>${mini(1 - me, esc(S.partner.name), avHtml(S.partner.avatar, S.partner.gender), s.winner === null && !mine, 'opp')}</div>${setp}<div class="lmid">${scoreLine(s)}</div><div class="lboard">${g}</div><div class="status">${msg}</div><div class="lnote">${note}</div><div class="lbot">${mini(me, esc(S.me.name), avHtml(S.me.avatar, S.me.gender), s.winner === null && mine, 'me')}${s.winner !== null ? `<button class="btn lagain" data-a="game" data-g="ludo" data-do="reset">${T('again')}</button>` : ''}</div></div>`;
 }
 
@@ -400,6 +416,7 @@ const A = {
   },
   cancelreq() { api('/cancel', {}); }, accept() { api('/accept', {}); }, decline() { api('/decline', {}); },
   tab(el) { tab = el.dataset.v; screen = null; navPush(); render(); window.scrollTo(0, 0); },
+  sfxtoggle() { SFX.muted = !SFX.muted; localStorage.mute = SFX.muted ? '1' : '0'; if (!SFX.muted) sfx('pop'); render(); },
   lset() { window.luSet = !window.luSet; render(); },
   screen(el) { window.luSet = false; screen = el.dataset.v || null; quiz.self = null; navPush(); render(); window.scrollTo(0, 0); },
   async tap() { if (navigator.vibrate) navigator.vibrate(40); await api('/send', { kind: 'tap' }); toast(T('thinkingSent')); },
@@ -604,4 +621,4 @@ function liveRecv(d) {
   if (!LV.el) liveOpen(true, d.from); else if (LV.el.querySelector('#lvt')) LV.el.querySelector('#lvt').textContent = '✍️ ' + d.from;
   liveApply(d.ops); if (navigator.vibrate && d.ops.some((o) => o.t === 't')) navigator.vibrate(40);
   if (LV.auto) { clearTimeout(LV.idle); LV.idle = setTimeout(() => { if (LV.auto) liveClose(); }, 45000); }
-  }
+    }
