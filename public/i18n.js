@@ -221,3 +221,6 @@ Object.assign(STR.fr, { giftRecv: 'Tu as reçu un cadeau ! Ouvrir ?', open: 'Ouv
 Object.assign(STR.ar, { pickAvatar: 'اختر صورتك الرمزية' });
 Object.assign(STR.en, { pickAvatar: 'Pick your avatar' });
 Object.assign(STR.fr, { pickAvatar: 'Choisis ton avatar' });
+Object.assign(STR.ar, { chat: 'المحادثة', typeMsg: 'اكتب رسالة...', typing: 'يكتب الآن...', chatEmpty: 'ابدأ المحادثة 💬', voiceGone: 'الرسالة الصوتية لم تعد متاحة', micDenied: 'اسمح بالميكروفون', voiceBig: 'الرسالة الصوتية طويلة' });
+Object.assign(STR.en, { chat: 'Chat', typeMsg: 'Type a message...', typing: 'typing...', chatEmpty: 'Start the conversation 💬', voiceGone: 'Voice note no longer available', micDenied: 'Allow the microphone', voiceBig: 'Voice note too long' });
+Object.assign(STR.fr, { chat: 'Discussion', typeMsg: 'Écris un message...', typing: 'écrit...', chatEmpty: 'Commence la discussion 💬', voiceGone: 'Message vocal indisponible', micDenied: 'Autorise le micro', voiceBig: 'Message vocal trop long' });
