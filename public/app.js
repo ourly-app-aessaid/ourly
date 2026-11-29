@@ -106,8 +106,9 @@ function viewOnboard() {
   <div class="chips" style="justify-content:center">${l('ar', 'العربية')}${l('en', 'English')}${l('fr', 'Français')}</div>${tabs}${form}
   ${authErr ? `<p style="color:#d33;text-align:center;margin:0">${authErr}</p>` : ''}${authInfo ? `<p style="color:#1f8a5c;text-align:center;margin:0">${authInfo}</p>` : ''}<p class="sub">🔒 ${tt('private')}</p></div>`;
 }
+function topLang() { return `<span class="lg">${['ar', 'en', 'fr'].map((c) => `<button class="${L() === c ? 'on' : ''}" data-a="profilelang" data-v="${c}">${c.toUpperCase()}</button>`).join('')}</span>`; }
 function viewPairing() {
-  let h = `<div class="top"><span class="logo">${APP_NAME[L()]}</span></div><div class="main">`;
+  let h = `<div class="top"><span class="logo">${APP_NAME[L()]}</span>${topLang()}</div><div class="main">`;
   h += `<div class="card"><h3>${T('myCode')}</h3><div class="code">${esc(S.me.code)}</div><p class="sub" style="margin:8px 0">${T('myCodeHint')}</p><button class="btn ghost" data-a="copycode">${T('copy')}</button></div>`;
   if (S.incoming) h += `<div class="card hero" style="flex-direction:column;align-items:stretch"><b>${esc(S.incoming.name)} ${T('wants')}</b><small>${S.incoming.type === 'couple' ? T('couple') : T('friends')}</small>
     <div class="row" style="margin-top:8px"><button class="btn ghost" data-a="accept">${T('accept')}</button><button class="btn ghost" data-a="decline">${T('decline')}</button></div></div>`;
@@ -123,7 +124,7 @@ function viewMain() {
   let body = screen ? viewScreen() : ({ home: viewHome, express: viewExpress, games: viewGames, shop: viewShop, me: viewMe }[tab])();
   const nav = `<div class="nav">${tabs.map(([k, i, t]) => `<button class="${tab === k && !screen ? 'on' : ''}" data-a="tab" data-v="${k}"><i>${i}</i>${T(t)}</button>`).join('')}</div>`;
   const ad = isPremium() ? '' : `<div class="ad">📢 ${T('testBanner')} · ca-app-pub-3940256099942544/6300978111</div>`;
-  return `<div class="top"><span class="logo">${APP_NAME[L()]}</span><span class="badge">🪙 ${S.me.coins}</span></div><div class="main">${body}</div>${ad}${nav}${modal ? viewModal() : ''}`;
+  return `<div class="top"><span class="logo">${APP_NAME[L()]}</span>${topLang()}<span class="badge">🪙 ${S.me.coins}</span></div><div class="main">${body}</div>${ad}${nav}${modal ? viewModal() : ''}`;
 }
 function ring(pct) {
   const r = 38, c = 2 * Math.PI * r;
