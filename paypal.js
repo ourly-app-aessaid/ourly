@@ -45,7 +45,7 @@ module.exports = {
     const value = amountFor(pack);
     const r = await pp('POST', '/v2/checkout/orders', {
       intent: 'CAPTURE',
-      purchase_units: [{ custom_id: ref, description: `${pack.coins} coins`, amount: { currency_code: CURRENCY, value } }],
+      purchase_units: [{ custom_id: ref, description: (pack.desc || `${pack.coins} coins`).slice(0, 120), amount: { currency_code: CURRENCY, value } }],
       payment_source: { paypal: { experience_context: { return_url: pub + '/?pp=return', cancel_url: pub + '/?pp=cancel', user_action: 'PAY_NOW', shipping_preference: 'NO_SHIPPING', landing_page: 'LOGIN' } } },
     }, 'ourly-' + ref);
     if (r.status >= 300 || !r.body.id) throw new Error('paypal: create order failed');
