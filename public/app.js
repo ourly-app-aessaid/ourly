@@ -159,7 +159,7 @@ function viewHome() {
   const seen = P.online ? `<span class="dot"></span>${T('online')}` : `<span class="dot off"></span>${P.lastSeen ? T('lastSeen') + ' ' + ago(P.lastSeen) : T('never')}`;
   const cats = pr.cats.map((c) => { const me = pr.done.me.includes(c), pa = pr.done.partner.includes(c); return `<span class="${me && pa ? 'both' : me ? 'me' : ''}">${me ? '✓' : '○'}${pa ? '✓' : '○'} ${T('cat' + c)}</span>`; }).join('');
   const dq = pr.daily;
-  return `${pr.photo ? `<img class="couple" src="${pr.photo}" alt="">` : ''}<div class="card hero"><div class="avatar">${avHtml(P.avatar, P.gender)}</div><div><b>${esc(P.name)}</b><small>${partnerTerm().replace(/^(my|mon|ma) /, '')}</small><small>${seen}</small></div></div>
+  return `${S.notice && localStorage.noticeSeen != S.notice.ts ? `<div class="card" style="border:2px solid var(--accent-2)"><b>📢 ${esc(S.notice.text)}</b><button class="btn ghost small" style="margin-top:8px" data-a="dismissnotice">✓</button></div>` : ''}${pr.photo ? `<img class="couple" src="${pr.photo}" alt="">` : ''}<div class="card hero"><div class="avatar">${avHtml(P.avatar, P.gender)}</div><div><b>${esc(P.name)}</b><small>${partnerTerm().replace(/^(my|mon|ma) /, '')}</small><small>${seen}</small></div></div>
   <div class="card"><h3>🕒 ${T('localTime')}</h3><div class="clocks"><div class="clock"><small>${T('you')} · ${fmtDay(S.me.tz)}</small><b>${fmtTime(S.me.tz)}</b></div><div class="clock"><small>${esc(P.name)} · ${fmtDay(P.tz)}</small><b>${fmtTime(P.tz)}</b></div></div></div>
   <div class="card"><div class="row"><div class="stat"><div class="n">🔥 ${pr.streak}</div><small>${T('streak')}</small></div><div class="stat">${ring(pr.completeness)}<small>${T('badge')}</small></div></div><div class="cats" style="margin-top:8px">${cats}</div></div>
   <button class="btn big ${window.pulseHome ? 'pulse' : ''}" data-a="tap">${T('thinking')}</button>
@@ -362,6 +362,7 @@ const A = {
     if (r.error) return toast('✗');
     toast((STICKERS[el.dataset.v]) + ' ' + T('sentGiftTo') + (r.giftNote === 'badge' ? ' · ' + T('newBadge') : r.giftNote === 'freegift' ? ' · ' + T('freeEarned') : ''));
   },
+  dismissnotice() { localStorage.noticeSeen = S.notice.ts; render(); },
   invite() {
     const url = location.origin + '/?code=' + encodeURIComponent(S.me.code);
     const msg = { ar: `انضم إليّ في تطبيق AR شريكي 💞 رمزي: ${S.me.code}\n${url}`, en: `Join me on AR شريكي 💞 My code: ${S.me.code}\n${url}`, fr: `Rejoins-moi sur AR شريكي 💞 Mon code : ${S.me.code}\n${url}` }[L()];
