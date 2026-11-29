@@ -392,7 +392,7 @@ const A = {
   live() { liveOpen(false); },
   invite() {
     const url = location.origin + '/?code=' + encodeURIComponent(S.me.code);
-    const msg = { ar: `انضم إليّ في تطبيق AR شريكي 💞 رمزي: ${S.me.code}\n${url}`, en: `Join me on AR شريكي 💞 My code: ${S.me.code}\n${url}`, fr: `Rejoins-moi sur AR شريكي 💞 Mon code : ${S.me.code}\n${url}` }[L()];
+    const msg = { ar: `انضم إليّ في تطبيق AR Cheriki 💞 رمزي: ${S.me.code}\n${url}`, en: `Join me on AR Cheriki 💞 My code: ${S.me.code}\n${url}`, fr: `Rejoins-moi sur AR Cheriki 💞 Mon code : ${S.me.code}\n${url}` }[L()];
     window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
   },
   setavatar(el) { api('/avatar', { v: el.dataset.v }); },
@@ -457,4 +457,4 @@ function liveRecv(d) {
   if (!LV.el) liveOpen(true, d.from); else if (LV.el.querySelector('#lvt')) LV.el.querySelector('#lvt').textContent = '✍️ ' + d.from;
   liveApply(d.ops); if (navigator.vibrate && d.ops.some((o) => o.t === 't')) navigator.vibrate(40);
   if (LV.auto) { clearTimeout(LV.idle); LV.idle = setTimeout(() => { if (LV.auto) liveClose(); }, 45000); }
-                                             }
+}
