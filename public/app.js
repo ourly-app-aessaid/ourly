@@ -55,6 +55,28 @@ function notifyNew() {
     lastItem = m.id; localStorage.lastItem = m.id;
   }
 }
+// ----- game music: YouTube embedded player (nothing downloaded or hosted) -----
+const TRACKS = [["NkjtrJzip-o", "Amr Diab Tamally Maak عمرودياب تملي معـاك"], ["OELuR5M3qHk", "Chaabi Watra Nayda Ambiance Wa3ra | الوترة شعبي واعــرا د..."], ["E3ksRWzQt1s", "Abdellah daoudi - Aamer lhoub maghelbni  - شعبي مغربي"], ["P9SPVfZ3vNk", "عبد الله الداودي قالو ليا غير نساها"], ["WCo_kpuEVf0", "Samedi Soir"], ["TyjQQ8-L6dE", "حبك جابني بالليل"], ["HIC3U3lw-0g", "سعيد ولد الحوات Said Oueld El Houate  نوضي تشربي 2022"], ["bs8O0azs-ZQ", "Mansit Chajra - Abdellah DAOUDI (New Single 2015)"], ["FirJe3W2Lf8", "Amr Diab - Qusad Einy | Lyrics Video | عمرو دياب - قصاد عيني"], ["QVEhSnID6QQ", "الستاتي – الطوموبيل اللي ركبتي فيها | Stati - Tomobil Li..."], ["akzd2PcNdrg", "حبيبة بابا رشا | كتاكيت بيبي"]];
+const MU = { i: 0, p: null, ready: false, playing: false, paused: localStorage.musicPaused === '1', list: false, bad: {}, api: false };
+const inGameScreen = () => !!screen && screen !== 'daily';
+function muLoad() {
+  if (MU.api) return; MU.api = true;
+  let box = document.getElementById('ytbox'); if (!box) { box = document.createElement('div'); box.id = 'ytbox'; box.innerHTML = '<div id="ytp"></div>'; document.body.appendChild(box); }
+  window.onYouTubeIframeAPIReady = () => { MU.p = new YT.Player('ytp', { width: 200, height: 200, videoId: TRACKS[MU.i][0], playerVars: { playsinline: 1, controls: 0, rel: 0, origin: location.origin }, events: { onReady: () => { MU.ready = true; muSync(); }, onStateChange: (e) => { MU.playing = e.data === 1; if (e.data === 0) muNext(1); muBar(); }, onError: (e) => { MU.err = e.data; MU.bad[MU.i] = 1; if (Object.keys(MU.bad).length < TRACKS.length) muNext(1); muBar(); } } }); };
+  const sc = document.createElement('script'); sc.src = 'https://www.youtube.com/iframe_api'; sc.async = true; document.head.appendChild(sc);
+}
+function muNext(d) { for (let k = 0; k < TRACKS.length; k++) { MU.i = (MU.i + d + TRACKS.length) % TRACKS.length; if (!MU.bad[MU.i]) break; } if (MU.ready) { MU.p.loadVideoById(TRACKS[MU.i][0]); if (MU.paused || !inGameScreen()) MU.p.pauseVideo(); } muBar(); }
+function muSync() {
+  if (!inGameScreen()) { if (MU.ready && MU.playing) MU.p.pauseVideo(); return; }
+  muLoad(); if (!MU.ready) return;
+  try { SFX.muted ? MU.p.mute() : MU.p.unMute(); } catch (e) {}
+  if (!MU.paused && !MU.playing) { try { MU.p.playVideo(); } catch (e) {} }
+}
+function muBar() { const b = document.getElementById('mbar'); if (b) b.outerHTML = musicBar(); }
+function musicBar() {
+  const t = TRACKS[MU.i][1];
+  return `<div class="mbar" id="mbar"><button data-a="muprev" aria-label="prev">⏮</button><button data-a="mutoggle" aria-label="play/pause">${MU.playing && !MU.paused ? '⏸' : '▶️'}</button><button data-a="munext" aria-label="next">⏭</button><span class="mt" data-a="mulist">🎵 ${MU.i + 1}/${TRACKS.length} ${esc(t)}</span><button data-a="sfxtoggle" aria-label="mute">${SFX.muted ? '🔇' : '🔊'}</button>${MU.list ? `<div class="mlist">${TRACKS.map((x, k) => `<button data-a="mupick" data-v="${k}" class="${k === MU.i ? 'on' : ''}">${k + 1}. ${esc(x[1])}${MU.bad[k] ? ' ⚠️' : ''}</button>`).join('')}</div>` : ''}</div>`;
+}
 // ----- synthesized sounds (WebAudio, no assets) -----
 const SFX = { ctx: null, muted: localStorage.mute === '1' };
 function sfxCtx() { if (!SFX.ctx) { const C = window.AudioContext || window.webkitAudioContext; if (!C) return null; try { SFX.ctx = new C(); } catch (e) { return null; } } if (SFX.ctx.state === 'suspended') SFX.ctx.resume(); return SFX.ctx; }
@@ -111,6 +133,7 @@ function render() {
   for (const id in keep) { const e = document.getElementById(id); if (e && !e.dataset.nokeep) e.value = keep[id]; }
   if (focusId) { const e = document.getElementById(focusId); if (e) { e.focus(); try { e.setSelectionRange(...sel); } catch (x) {} } }
   if (screen === 'draw') setupCanvas();
+  muSync();
   window.pulseHome = false;
   chBadge();
   scheduleGameTimers();
@@ -243,7 +266,7 @@ function viewModal() {
 function viewScreen() {
   const back = `<button class="back" data-a="screen" data-v="">${L() === 'ar' ? '→' : '←'} ${T('back')}</button>`;
   const g = S.pair.games; const f = { daily: sDaily, xo: sXO, rps: sRPS, c4: sC4, memory: sMem, word: sWord, quiz: sQuiz, draw: sDraw, ludo: sLudo }[screen];
-  return back + (screen === 'daily' ? '' : `<h1 style="font-size:22px">${T('g_' + screen)}</h1>`) + f(g[screen]);
+  return back + (screen === 'daily' ? '' : musicBar()) + (screen === 'daily' ? '' : `<h1 style="font-size:22px">${T('g_' + screen)}</h1>`) + f(g[screen]);
 }
 const myIdx = () => S.pair.idx;
 function scoreLine(s) { return `<div class="score">${esc(S.me.name)} <b>${s.score[myIdx()]}</b> — <b>${s.score[1 - myIdx()]}</b> ${esc(S.partner.name)}</div>`; }
@@ -320,7 +343,7 @@ function sLudo(s) {
   const dieFor = (p) => (p === me && canRoll ? `<button class="ldp rollbtn" data-a="game" data-g="ludo" data-do="roll" aria-label="${T('roll')}">${die(0, true)}</button>` : L2 && L2.p === p ? `<span class="ldp">${die(L2.d, true)}</span>` : '<span class="ldp"></span>');
   const mini = (p, nm, av, on, side) => `<div class="lside ${side}${on ? ' on' : ''}"><div class="lrow">${side === 'me' ? `<span class="lav c${p}">${av}</span>${dieFor(p)}` : `${dieFor(p)}<span class="lav c${p}">${av}</span>`}</div><div class="lnm">${nm} <small>${fig(p)} ${home(p)}/4</small></div></div>`;
   const setp = window.luSet ? `<div class="lsetp">${['ar', 'en', 'fr'].map((c) => `<button class="${L() === c ? 'on' : ''}" data-a="profilelang" data-v="${c}">${{ ar: 'العربية', en: 'English', fr: 'Français' }[c]}</button>`).join('')}${s.winner === null ? '' : ''}<button data-a="sfxtoggle">${SFX.muted ? '🔇' : '🔊'} ${{ ar: 'الصوت', en: 'Sound', fr: 'Son' }[L()]}</button><button data-a="game" data-g="ludo" data-do="reset">${T('again')}</button></div>` : '';
-  return `<div class="lscreen"><div class="ltop"><div class="lbtns"><button class="lib" data-a="screen" data-v="">🚪</button><button class="lib" data-a="lset">⚙️</button></div>${mini(1 - me, esc(S.partner.name), avHtml(S.partner.avatar, S.partner.gender), s.winner === null && !mine, 'opp')}</div>${setp}<div class="lmid">${scoreLine(s)}</div><div class="lboard">${g}</div><div class="status">${msg}</div><div class="lnote">${note}</div><div class="lbot">${mini(me, esc(S.me.name), avHtml(S.me.avatar, S.me.gender), s.winner === null && mine, 'me')}${s.winner !== null ? `<button class="btn lagain" data-a="game" data-g="ludo" data-do="reset">${T('again')}</button>` : ''}</div></div>`;
+  return `<div class="lscreen"><div class="ltop"><div class="lbtns"><button class="lib" data-a="screen" data-v="">🚪</button><button class="lib" data-a="lset">⚙️</button></div>${mini(1 - me, esc(S.partner.name), avHtml(S.partner.avatar, S.partner.gender), s.winner === null && !mine, 'opp')}</div>${setp}<div class="lmid">${scoreLine(s)}</div>${musicBar()}<div class="lboard">${g}</div><div class="status">${msg}</div><div class="lnote">${note}</div><div class="lbot">${mini(me, esc(S.me.name), avHtml(S.me.avatar, S.me.gender), s.winner === null && mine, 'me')}${s.winner !== null ? `<button class="btn lagain" data-a="game" data-g="ludo" data-do="reset">${T('again')}</button>` : ''}</div></div>`;
 }
 
 const RPSE = ['✊', '✋', '✌️'], RPSN = ['rock', 'paper', 'scissors'];
@@ -416,7 +439,12 @@ const A = {
   },
   cancelreq() { api('/cancel', {}); }, accept() { api('/accept', {}); }, decline() { api('/decline', {}); },
   tab(el) { tab = el.dataset.v; screen = null; navPush(); render(); window.scrollTo(0, 0); },
-  sfxtoggle() { SFX.muted = !SFX.muted; localStorage.mute = SFX.muted ? '1' : '0'; if (!SFX.muted) sfx('pop'); render(); },
+  mutoggle() { MU.paused = !MU.paused; localStorage.musicPaused = MU.paused ? '1' : '0'; if (MU.ready) { MU.paused ? MU.p.pauseVideo() : MU.p.playVideo(); } else muSync(); muBar(); },
+  munext() { MU.paused = false; localStorage.musicPaused = '0'; muNext(1); },
+  muprev() { MU.paused = false; localStorage.musicPaused = '0'; muNext(-1); },
+  mulist() { MU.list = !MU.list; muBar(); },
+  mupick(el) { MU.i = +el.dataset.v; MU.paused = false; MU.list = false; if (MU.ready) MU.p.loadVideoById(TRACKS[MU.i][0]); muBar(); },
+  sfxtoggle() { SFX.muted = !SFX.muted; localStorage.mute = SFX.muted ? '1' : '0'; muSync(); if (!SFX.muted) sfx('pop'); render(); },
   lset() { window.luSet = !window.luSet; render(); },
   screen(el) { window.luSet = false; screen = el.dataset.v || null; quiz.self = null; navPush(); render(); window.scrollTo(0, 0); },
   async tap() { if (navigator.vibrate) navigator.vibrate(40); await api('/send', { kind: 'tap' }); toast(T('thinkingSent')); },
@@ -621,4 +649,4 @@ function liveRecv(d) {
   if (!LV.el) liveOpen(true, d.from); else if (LV.el.querySelector('#lvt')) LV.el.querySelector('#lvt').textContent = '✍️ ' + d.from;
   liveApply(d.ops); if (navigator.vibrate && d.ops.some((o) => o.t === 't')) navigator.vibrate(40);
   if (LV.auto) { clearTimeout(LV.idle); LV.idle = setTimeout(() => { if (LV.auto) liveClose(); }, 45000); }
-    }
+}
