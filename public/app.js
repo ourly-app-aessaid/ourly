@@ -254,7 +254,7 @@ function viewShop() {
    <p class="sub" style="font-size:12px;margin:0">${T('freeGiftRule')} (${toFree}/${FREE_GIFT_EVERY})</p></div>`;
   for (const g in GIFT_GROUPS) h += `<div class="card"><h3>${pick(GIFT_GROUP_NAMES[g])}</h3><div class="shop-grid">${GIFT_GROUPS[g].map((id) => `<div class="item"><i>${STICKERS[id]}</i><small>${GIFT_NAMES[L()][id]}</small><button class="btn small" data-a="gift" data-v="${id}">🪙 ${GIFTS[id]}</button>${m.freeGifts > 0 && GIFTS[id] <= FREE_GIFT_MAX ? `<button class="btn ghost small" data-a="gift" data-v="${id}" data-free="1">${T('useFree')}</button>` : ''}</div>`).join('')}</div></div>`;
   if (PAY_UI) h += `<div class="card"><h3>⭐ ${T('premium')}</h3><p class="sub">${T('premiumPerks')}</p>${isSub() ? `<p class="badge">✓ ${T('premiumOn')} · ${new Date(S.me.subUntil).toLocaleDateString()}</p>` : ''}<div class="row"><button class="btn ghost" data-a="premium" data-v="month">${T('month')}<br><small>30 ${T('mad')}</small></button><button class="btn ghost" data-a="premium" data-v="year">${T('year')}<br><small>250 ${T('mad')}</small></button></div></div>`;
-  h += `<div class="card"><h3>📺 ${T('watchAd')}</h3>${S.me.premiumUntil > Date.now() ? `<p class="badge">⭐ ${T('premiumOn')} · ${Math.ceil(left / 60000)} ${T('minutes')} ${T('leftTime')}</p>` : ''}${isBonus() ? `<p class="badge">🌼 ${T('adStickers')}</p>` : ''}
+  if (window.AndroidApp) h += `<div class="card"><h3>📺 ${T('watchAd')}</h3>${S.me.premiumUntil > Date.now() ? `<p class="badge">⭐ ${T('premiumOn')} · ${Math.ceil(left / 60000)} ${T('minutes')} ${T('leftTime')}</p>` : ''}${isBonus() ? `<p class="badge">🌼 ${T('adStickers')}</p>` : ''}
    <button class="msg" data-a="ad" data-v="premium">⭐ ${T('adPremium')}</button><button class="msg" </div>`;
   return h;
 }
@@ -263,6 +263,20 @@ function delUI() {
   const t = DELT[L()];
   if (!window.delOpen) return `<button class="btn ghost" style="margin-top:8px;color:#c0392b" data-a="delopen">🗑️ ${t[0]}</button>`;
   return `<div style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px"><p class="sub">${t[1]}</p><input id="delpw" type="password" autocomplete="current-password" data-nokeep="1" placeholder="${T('password')}"><p id="delerr" style="color:#d33;margin:6px 0"></p><button class="btn" style="background:#c0392b" data-a="delgo">${t[2]}</button> <button class="btn ghost" data-a="delopen">${t[3]}</button></div>`;
+}
+// ----- rewarded ads: only inside the Android app. The reward is granted by AdMob's signed server callback, never by the page. -----
+const ADT = { ar: 'المكافأة بالإعلان متاحة داخل تطبيق الأندرويد فقط', en: 'Rewarded ads are available in the Android app only', fr: "Les pubs récompensées sont disponibles dans l'app Android uniquement" };
+async function rewarded(kind, pick) {
+  if (!(window.AndroidApp && AndroidApp.showRewarded)) { toast(ADT[L()] || ADT.en); return; }
+  const r = await api('/ad/start', { kind }); if (!r || !r.nonce) { toast('⚠️'); return; }
+  const before = { p: S.me.premiumUntil || 0, c: S.me.stickerCredits || 0 };
+  window.adFailed = () => toast('⚠️');
+  window.adEarned = async () => {
+    for (let i = 0; i < 20; i++) { await new Promise((x) => setTimeout(x, 1000)); await refresh(); if ((S.me.premiumUntil || 0) > before.p || (S.me.stickerCredits || 0) > before.c) break; }
+    if (pick && (S.me.stickerCredits || 0) > 0) await api('/sticker/unlock', { key: pick });
+    toast('✓');
+  };
+  try { AndroidApp.showRewarded(r.nonce, r.uid); } catch (e) { toast('⚠️'); }
 }
 // ----- native Android shell bridge (only exists inside the Android app) -----
 function nativeSync() { if (window.AndroidApp) try { AndroidApp.setToken(token || ''); AndroidApp.setLang(L()); } catch (e) {} }
@@ -482,7 +496,7 @@ const A = {
   async stlock(el) {
     const k = el.dataset.v;
     if (S.me.stickerCredits > 0) { const r = await api('/sticker/unlock', { key: k }); if (r && !r.error) toast('✓ ' + STICKERS[k]); return; }
-    modal = { type: 'ad', kind: 'sticker', pick: k }; adLeft = 5; render(); const t = setInterval(() => { adLeft--; if (adLeft <= 0) clearInterval(t); render(); }, 1000);
+    rewarded('sticker', k);
   },
   gotoshop() { tab = 'shop'; screen = null; navPush(); render(); },
   dailysend() { api('/daily', { text: $('#dans').value }); },
@@ -495,7 +509,7 @@ const A = {
   },
   color(el) { draw.color = el.dataset.v; document.querySelectorAll('.pal button').forEach((b) => b.classList.toggle('on', b.dataset.v === draw.color)); },
   clearmeet() { api('/meet', { at: null }); },
-  ad(el) { modal = { type: 'ad', kind: el.dataset.v }; adLeft = 5; render(); const t = setInterval(() => { adLeft--; if (adLeft <= 0) clearInterval(t); render(); }, 1000); },
+  ad(el) { rewarded(el.dataset.v); },
   async claim() { const k = modal.kind, pk = modal.pick; modal = null; await api('/stub/reward', { kind: k }); if (pk) await api('/sticker/unlock', { key: pk }); toast('✓'); },
   async pack(el) { const r = await api('/pay/create', { pack: el.dataset.v }); if (r.approveUrl) { localStorage.pendingOrder = r.orderId; location.href = r.approveUrl; return; }
     if (r.error) return toast('✗ ' + r.error);
@@ -680,4 +694,4 @@ function liveRecv(d) {
   if (!LV.el) liveOpen(true, d.from); else if (LV.el.querySelector('#lvt')) LV.el.querySelector('#lvt').textContent = '✍️ ' + d.from;
   liveApply(d.ops); if (navigator.vibrate && d.ops.some((o) => o.t === 't')) navigator.vibrate(40);
   if (LV.auto) { clearTimeout(LV.idle); LV.idle = setTimeout(() => { if (LV.auto) liveClose(); }, 45000); }
-                       }
+                         }
