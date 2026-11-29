@@ -72,9 +72,11 @@ function ago(ts) {
   if (s < 60) return rf.format(-s, 'second'); if (s < 3600) return rf.format(-Math.round(s / 60), 'minute');
   if (s < 86400) return rf.format(-Math.round(s / 3600), 'hour'); return rf.format(-Math.round(s / 86400), 'day');
 }
-const isPremium = () => S.me.premiumUntil > Date.now();
+const isPremium = () => S.me.premiumUntil > Date.now() || S.me.subUntil > Date.now();
+const isSub = () => S.me.subUntil > Date.now();
+let ALB = null;
 const isBonus = () => S.me.bonusUntil > Date.now();
-const canUse = (id) => FREE_STICKERS.includes(id) || (S.me.stickers || []).includes(id);
+const canUse = (id) => FREE_STICKERS.includes(id) || (S.me.stickers || []).includes(id) || (isSub() && EXTRA_STICKERS.includes(id));
 
 // ----- render -----
 function render() {
@@ -165,7 +167,8 @@ function viewHome() {
   <button class="btn big ${window.pulseHome ? 'pulse' : ''}" data-a="tap">${T('thinking')}</button>
   ${last ? `<div class="card ${window.pulseHome ? 'pulse' : ''}"><h3>${T('lastMsg')} · ${ago(last.ts)}</h3><div class="${last.kind === 'sticker' || last.kind === 'gift' ? 'big-emoji' : ''}" style="line-height:1.7">${esc(itemText(last))}</div></div>` : ''}
   <button class="card" style="text-align:start" data-a="screen" data-v="daily"><h3>❓ ${T('daily')}</h3><b>${esc(pick({ ar: DAILY_Q[dq.q][0], en: DAILY_Q[dq.q][1], fr: DAILY_Q[dq.q][2] }))}</b><div class="sub" style="text-align:start;margin-top:4px">${dq.both ? '✅ ' + T('dailyBoth') + ' · 🪙 ' + T('dailyReward') : dq.mine ? '⏳ ' + T('dailyWait') : dq.answered ? '💬 ' + esc(P.name) + ' ✓' : ''}</div></button>
-  ${countdown()}`;
+  ${countdown()}
+  <button class="card" style="text-align:start" data-a="album"><h3>🖼️ ${T('g_album')}</h3><div class="sub">${T('albumHint')}</div></button>`;
 }
 function viewExpress() {
   const c = ctxFor(false);
@@ -189,7 +192,8 @@ function viewShop() {
    <div class="cats" style="margin:8px 0">${BADGE_STEPS.map((x) => `<span class="${earned.includes(x) ? 'both' : ''}" style="${earned.includes(x) ? '' : 'opacity:.5'}">${BADGE_ICONS[x]} ${x}</span>`).join('')}</div>
    <p class="sub" style="font-size:12px;margin:0">${T('freeGiftRule')} (${toFree}/${FREE_GIFT_EVERY})</p></div>`;
   for (const g in GIFT_GROUPS) h += `<div class="card"><h3>${pick(GIFT_GROUP_NAMES[g])}</h3><div class="shop-grid">${GIFT_GROUPS[g].map((id) => `<div class="item"><i>${STICKERS[id]}</i><small>${GIFT_NAMES[L()][id]}</small><button class="btn small" data-a="gift" data-v="${id}">🪙 ${GIFTS[id]}</button>${m.freeGifts > 0 && GIFTS[id] <= FREE_GIFT_MAX ? `<button class="btn ghost small" data-a="gift" data-v="${id}" data-free="1">${T('useFree')}</button>` : ''}</div>`).join('')}</div></div>`;
-  h += `<div class="card"><h3>📺 ${T('watchAd')}</h3>${isPremium() ? `<p class="badge">⭐ ${T('premiumOn')} · ${Math.ceil(left / 60000)} ${T('minutes')} ${T('leftTime')}</p>` : ''}${isBonus() ? `<p class="badge">🌼 ${T('adStickers')}</p>` : ''}
+  h += `<div class="card"><h3>⭐ ${T('premium')}</h3><p class="sub">${T('premiumPerks')}</p>${isSub() ? `<p class="badge">✓ ${T('premiumOn')} · ${new Date(S.me.subUntil).toLocaleDateString()}</p>` : ''}<div class="row"><button class="btn ghost" data-a="premium" data-v="month">${T('month')}<br><small>30 ${T('mad')}</small></button><button class="btn ghost" data-a="premium" data-v="year">${T('year')}<br><small>250 ${T('mad')}</small></button></div><p class="sub" style="margin-top:6px">${T('mockNote')}</p></div>`;
+  h += `<div class="card"><h3>📺 ${T('watchAd')}</h3>${S.me.premiumUntil > Date.now() ? `<p class="badge">⭐ ${T('premiumOn')} · ${Math.ceil(left / 60000)} ${T('minutes')} ${T('leftTime')}</p>` : ''}${isBonus() ? `<p class="badge">🌼 ${T('adStickers')}</p>` : ''}
    <button class="msg" data-a="ad" data-v="premium">⭐ ${T('adPremium')}</button><button class="msg" </div>`;
   return h;
 }
@@ -197,7 +201,7 @@ function viewMe() {
   return `<div class="card"><h3>${T('myCode')}</h3><div class="code">${esc(S.me.code)}</div><p class="sub" style="margin:8px 0">${T('myCodeHint')}</p></div>
   <div class="card"><h3>📷 ${T('photos')}</h3><div class="row" style="align-items:center"><div class="avatar" style="background:#eee;width:56px;height:56px;flex:none">${avHtml(S.me.avatar, S.me.gender)}</div><button class="btn ghost small" data-a="pickphoto" data-v="me">${T('myPhoto')}</button>${S.me.avatar ? `<button class="btn ghost small" data-a="delphoto" data-v="me">✕</button>` : ''}</div>
    ${S.pair ? `<div style="margin-top:10px">${S.pair.photo ? `<img class="couple" src="${S.pair.photo}" alt="">` : ''}<div class="row"><button class="btn ghost small" data-a="pickphoto" data-v="couple">${T('couplePhoto')}</button>${S.pair.photo ? `<button class="btn ghost small" data-a="delphoto" data-v="couple">✕</button>` : ''}</div></div>` : ''}
-   <button class="btn ghost small" style="margin-top:10px" data-a="invite">${T('inviteWa')}</button></div>
+   <button class="btn ghost small" style="margin-top:10px" data-a="invite">${T('inviteWa')}</button> ${S.me.pushOn ? `<button class="btn ghost small" data-a="pushoff">🔕 ${T('pushOff')}</button>` : `<button class="btn ghost small" data-a="pushon">🔔 ${T('pushOn')}</button>`}</div>
   <div class="card"><h3>${T('name')}</h3><div class="row"><input id="myname" value="${esc(S.me.name)}" maxlength="24"><button class="btn small" data-a="savename">${T('save')}</button></div>
    <h3 style="margin-top:12px">${T('language')}</h3><div class="chips">${['ar', 'en', 'fr'].map((c) => `<button class="chip ${L() === c ? 'on' : ''}" data-a="profilelang" data-v="${c}">${{ ar: 'العربية', en: 'English', fr: 'Français' }[c]}</button>`).join('')}</div>
    <h3 style="margin-top:12px">${T('iam')}</h3><div class="chips"><button class="chip ${S.me.gender === 'm' ? 'on' : ''}" data-a="profilegender" data-v="m">${T('male')}</button><button class="chip ${S.me.gender === 'f' ? 'on' : ''}" data-a="profilegender" data-v="f">${T('female')}</button></div></div>
@@ -212,9 +216,16 @@ function viewModal() {
 }
 
 // ----- screens -----
+async function loadAlbum() { try { const r = await fetch('/api/album', { headers: { Authorization: 'Bearer ' + token } }); ALB = (await r.json()).items || []; } catch (e) { ALB = []; } render(); }
+function sAlbum() {
+  let h = `<div class="card"><button class="btn" data-a="pickphoto" data-v="album">📷 ${T('addPhoto')}</button></div>`;
+  if (!ALB) return h + `<p class="sub">…</p>`;
+  if (!ALB.length) return h + `<p class="sub">${T('albumEmpty')}</p>`;
+  return h + ALB.map((x) => `<div class="card"><img class="couple" style="margin:0 0 8px" src="${x.data}" alt=""><small>${ago(x.ts)}</small>${x.mine ? ` <button class="btn ghost small" data-a="delalbum" data-v="${x.id}">✕</button>` : ''}</div>`).join('');
+}
 function viewScreen() {
   const back = `<button class="back" data-a="screen" data-v="">${L() === 'ar' ? '→' : '←'} ${T('back')}</button>`;
-  const g = S.pair.games; const f = { daily: sDaily, xo: sXO, rps: sRPS, c4: sC4, memory: sMem, word: sWord, quiz: sQuiz, draw: sDraw }[screen];
+  const g = S.pair.games; const f = { daily: sDaily, xo: sXO, rps: sRPS, c4: sC4, memory: sMem, word: sWord, quiz: sQuiz, draw: sDraw, album: sAlbum }[screen];
   return back + (screen === 'daily' ? '' : `<h1 style="font-size:22px">${T('g_' + screen)}</h1>`) + f(g[screen]);
 }
 const myIdx = () => S.pair.idx;
@@ -363,6 +374,19 @@ const A = {
     toast((STICKERS[el.dataset.v]) + ' ' + T('sentGiftTo') + (r.giftNote === 'badge' ? ' · ' + T('newBadge') : r.giftNote === 'freegift' ? ' · ' + T('freeEarned') : ''));
   },
   dismissnotice() { localStorage.noticeSeen = S.notice.ts; render(); },
+  async album() { screen = 'album'; ALB = null; render(); await loadAlbum(); },
+  async delalbum(el) { await api('/album', { del: el.dataset.v }); await loadAlbum(); },
+  async premium(el) { const r = await api('/premium/mock', { plan: el.dataset.v }); toast(r && r.error ? '✗' : '⭐ ✓'); },
+  async pushon() {
+    try {
+      const k = (await api('/push/key')).key; if (!k || !('serviceWorker' in navigator) || !('PushManager' in window)) return toast(T('pushNo'));
+      if ((await Notification.requestPermission()) !== 'granted') return toast(T('pushNo'));
+      const reg = await navigator.serviceWorker.ready; const raw = atob(k.replace(/-/g, '+').replace(/_/g, '/'));
+      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, (c) => c.charCodeAt(0)) });
+      const r = await api('/push/sub', { sub: sub.toJSON() }); toast(r && r.error ? '✗' : '🔔 ✓');
+    } catch (e) { toast(T('pushNo')); }
+  },
+  async pushoff() { try { const reg = await navigator.serviceWorker.ready; const s = await reg.pushManager.getSubscription(); if (s) await s.unsubscribe(); } catch (e) {} await api('/push/off', {}); },
   invite() {
     const url = location.origin + '/?code=' + encodeURIComponent(S.me.code);
     const msg = { ar: `انضم إليّ في تطبيق AR شريكي 💞 رمزي: ${S.me.code}\n${url}`, en: `Join me on AR شريكي 💞 My code: ${S.me.code}\n${url}`, fr: `Rejoins-moi sur AR شريكي 💞 Mon code : ${S.me.code}\n${url}` }[L()];
@@ -378,7 +402,7 @@ const A = {
         if (kind === 'me') { const m = Math.min(w, h); sx = (w - m) / 2; sy = (h - m) / 2; w = h = m; c.width = c.height = side; c.getContext('2d').drawImage(img, sx, sy, m, m, 0, 0, side, side); }
         else { const k = Math.min(1, side / Math.max(w, h)); c.width = Math.round(w * k); c.height = Math.round(h * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); }
         const data = c.toDataURL('image/jpeg', q); URL.revokeObjectURL(img.src);
-        const r = await api('/photo', { kind, data }); toast(r && r.error ? '✗' : '✓');
+        const r = kind === 'album' ? await api('/album', { data }) : await api('/photo', { kind, data }); toast(r && r.error ? '✗' : '✓'); if (kind === 'album') await loadAlbum();
       };
       img.onerror = () => toast('✗'); img.src = URL.createObjectURL(f);
     };
