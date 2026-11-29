@@ -35,6 +35,18 @@ const today = () => new Date().toISOString().slice(0, 10);
 const dayNum = () => Math.floor(now() / 86400000);
 const sha = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
 const byToken = (t) => { if (!t) return null; const h = sha(t); return Object.values(db.users).find((u) => (u.sessions || []).includes(h)); };
+const getNotice = () => (db.ownerId && db.users[db.ownerId] && db.users[db.ownerId].notice) || null;
+const OWNER_COINS = 1000000;
+// Owner = the immutable user ID pinned once from ADMIN_EMAIL (first admin email) at startup. Never re-evaluated from a live email match.
+const isOwner = (u) => !!(u && db.ownerId && u.id === db.ownerId);
+function pinOwner() {
+  if (db.ownerId) return;
+  const pinned = Object.values(db.users).find((x) => x.owner === true); // persisted on the user row itself
+  if (pinned) { db.ownerId = pinned.id; return; }
+  const e = String(process.env.ADMIN_EMAIL || '').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean)[0];
+  const o = e && Object.values(db.users).find((x) => x.email === e);
+  if (o) { o.owner = true; db.ownerId = o.id; console.log('owner pinned'); save(); }
+}
 const byEmail = (e) => Object.values(db.users).find((u) => u.email === e);
 function hashPw(pw) { const salt = crypto.randomBytes(16); return { salt: salt.toString('hex'), hash: crypto.scryptSync(pw, salt, 64).toString('hex') }; }
 function checkPw(pw, p) { if (!p) return false; const h = crypto.scryptSync(pw, Buffer.from(p.salt, 'hex'), 64); return crypto.timingSafeEqual(h, Buffer.from(p.hash, 'hex')); }
@@ -256,11 +268,11 @@ const payments = require('./payments');
 
 // ---------- state view ----------
 function meView(u) {
-  return { avatar: u.avatar || '', id: u.id, email: u.email, name: u.name, gender: u.gender, lang: u.lang, tz: u.tz, code: u.code, coins: u.coins, gifts: u.gifts || 0, paidGifts: u.paidGifts || 0, freeGifts: u.freeGifts || 0, owned: [],
+  return { notice: getNotice(), isOwner: isOwner(u), avatar: u.avatar || '', id: u.id, email: u.email, name: u.name, gender: u.gender, lang: u.lang, tz: u.tz, code: u.code, coins: u.coins, gifts: u.gifts || 0, paidGifts: u.paidGifts || 0, freeGifts: u.freeGifts || 0, owned: [],
     premiumUntil: u.premiumUntil || 0, stickers: u.stickers || [], stickerCredits: u.stickerCredits || 0, paired: !!u.pairId };
 }
 function stateFor(u) {
-  const out = { now: now(), me: meView(u), incoming: null, outgoing: null, pair: null, partner: null };
+  const out = { notice: getNotice(), now: now(), me: meView(u), incoming: null, outgoing: null, pair: null, partner: null };
   if (u.incoming) { const f = db.users[u.incoming.from]; if (f && !f.pairId) out.incoming = { name: f.name, gender: f.gender, type: u.incoming.type }; }
   if (u.outgoing) { const t = db.users[u.outgoing.to]; if (t && !t.pairId) out.outgoing = { name: t.name, type: u.outgoing.type }; }
   const pair = u.pairId && db.pairs[u.pairId];
@@ -319,6 +331,7 @@ async function api(req, res, url) {
     if (limited('login' + clientIp(req) + email, 8, 900000)) return json(res, 429, { error: 'rate' });
     const u = byEmail(email);
     if (!u || !checkPw(String(b.password || ''), u.pass)) return json(res, 401, { error: 'bad_login' });
+    if (u.blocked) return json(res, 403, { error: 'blocked' });
     const token = newSession(u); await flush(); return json(res, 200, { token });
   }
   // Password reset is a STUB: no email is sent. With RESET_STUB=1 the code is returned in the response (demo only).
@@ -339,16 +352,17 @@ async function api(req, res, url) {
   const tok = (req.headers.authorization || '').replace('Bearer ', '') || url.searchParams.get('token');
   const u = byToken(tok);
   if (!u) return json(res, 401, { error: 'auth' });
+  if (u.blocked) return json(res, 403, { error: 'blocked' });
+  if (isOwner(u) && u.coins < OWNER_COINS) u.coins = OWNER_COINS;
+  if (p.startsWith('/api/admin/') && !isOwner(u)) return json(res, 403, { error: 'forbidden' });
   u.lastSeen = now();
   const pair = u.pairId && db.pairs[u.pairId];
 
   if (p === '/api/admin/stats') { // owner only: ADMIN_EMAIL (comma-separated). Never returns password hashes, tokens or codes.
-    const admins = String(process.env.ADMIN_EMAIL || '').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean);
-    if (!admins.includes(String(u.email || '').toLowerCase())) return json(res, 404, { error: 'none' });
-    const all = Object.values(db.users), t = now(), day = 86400000;
+        const all = Object.values(db.users), t = now(), day = 86400000;
     const byDay = {}; for (const x of all) { const d = new Date(x.created || 0).toISOString().slice(0, 10); byDay[d] = (byDay[d] || 0) + 1; }
-    return json(res, 200, { stats: { users: all.length, pairs: Object.keys(db.pairs).length, paired: all.filter((x) => x.pairId).length, active24h: all.filter((x) => t - (x.lastSeen || 0) < day).length, active7d: all.filter((x) => t - (x.lastSeen || 0) < 7 * day).length, orders: Object.keys(db.orders || {}).length, signupsByDay: byDay, storage: store.kind },
-      users: all.sort((a, b) => (b.created || 0) - (a.created || 0)).map((x) => ({ name: x.name, email: x.email, created: x.created, lastSeen: x.lastSeen, paired: !!x.pairId, lang: x.lang, coins: x.coins })) });
+    return json(res, 200, { stats: { users: all.length, pairs: Object.keys(db.pairs).length, paired: all.filter((x) => x.pairId).length, active24h: all.filter((x) => t - (x.lastSeen || 0) < day).length, active7d: all.filter((x) => t - (x.lastSeen || 0) < 7 * day).length, orders: Object.keys(db.orders || {}).length, signupsByDay: byDay, earnings: { mockOrdersPaid: Object.values(db.orders || {}).filter((o) => o.status === 'paid').length, mockMAD: Object.values(db.orders || {}).filter((o) => o.status === 'paid').reduce((n, o) => n + ((COIN_PACKS[o.packId] || {}).mad || 0), 0), ads: 'placeholder' }, notice: getNotice(), storage: store.kind },
+      users: all.sort((a, b) => (b.created || 0) - (a.created || 0)).map((x) => ({ id: x.id, blocked: !!x.blocked, owner: x.id === db.ownerId, name: x.name, email: x.email, created: x.created, lastSeen: x.lastSeen, paired: !!x.pairId, lang: x.lang, coins: x.coins })) });
   }
   if (p === '/api/ver') return json(res, 200, { v: ver.get(u.id) || 0 });
   if (p === '/api/events') {
@@ -369,6 +383,19 @@ async function api(req, res, url) {
   const b = req.method === 'POST' ? await body(req) : {};
   const done = (extra = {}) => { save(); if (pair) pingPair(pair); else ping(u.id); return json(res, 200, { ok: true, ...extra, state: stateFor(u) }); };
 
+  if (p === '/api/admin/block') {
+    const t = db.users[String(b.id)]; if (!t || t.id === db.ownerId) return json(res, 400, { error: 'target' });
+    t.blocked = !!b.block; if (t.blocked) t.sessions = []; save(); return json(res, 200, { ok: true });
+  }
+  if (p === '/api/admin/grant') {
+    const t = db.users[String(b.id)]; const n = Math.floor(Number(b.coins));
+    if (!t || !(n >= 1 && n <= 100000)) return json(res, 400, { error: 'args' });
+    t.coins += n; save(); ping(t.id); return json(res, 200, { ok: true, coins: t.coins });
+  }
+  if (p === '/api/admin/broadcast') {
+    const text = clean(b.text, 200); db.users[db.ownerId].notice = text ? { text, ts: now() } : null; save();
+    Object.keys(db.users).forEach((id) => ping(id)); return json(res, 200, { ok: true });
+  }
   if (p === '/api/profile') {
     if (b.name) u.name = clean(b.name, 24) || u.name;
     if (b.gender) u.gender = b.gender === 'f' ? 'f' : 'm';
@@ -498,4 +525,4 @@ const srv = http.createServer(async (req, res) => {
     fs.createReadStream(f).pipe(res);
   } catch (e) { console.error(e); if (!res.headersSent) json(res, 500, { error: 'server' }); }
 });
-ready.then(() => srv.listen(PORT, () => console.log('Prototype on http://localhost:' + PORT + ' (storage: ' + store.kind + ')')), (e) => { console.error('storage init failed:', e.message); process.exit(1); });
+ready.then(() => { pinOwner(); return srv.listen(PORT, () => console.log('Prototype on http://localhost:' + PORT + ' (storage: ' + store.kind + ')')); }, (e) => { console.error('storage init failed:', e.message); process.exit(1); });
