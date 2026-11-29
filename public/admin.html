@@ -1,20 +1,28 @@
-<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Admin</title>
-<style>body{font-family:system-ui,sans-serif;background:#fff8f2;color:#3a2340;margin:0;padding:16px}h1{font-size:20px}.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:12px 0}.c{background:#fff;border-radius:14px;padding:12px;box-shadow:0 2px 8px #0001}.c b{display:block;font-size:24px}table{width:100%;border-collapse:collapse;background:#fff;border-radius:14px;overflow:hidden;font-size:13px}th,td{padding:8px;text-align:start;border-bottom:1px solid #eee}.w{overflow-x:auto}</style></head><body>
-<h1>لوحة المالك / Admin</h1><div id="o">...</div>
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>لوحة المالك</title>
+<style>body{font-family:system-ui,sans-serif;background:#fff8f2;color:#3a2340;margin:0;padding:16px}h1{font-size:20px;margin:0 0 8px}.g{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:12px 0}.c{background:#fff;border-radius:14px;padding:12px;box-shadow:0 2px 8px #0001}.c b{display:block;font-size:26px}.c span{font-size:14px;color:#6d5a73}.u{background:#fff;border-radius:14px;padding:12px;margin:8px 0;box-shadow:0 2px 8px #0001}.u b{font-size:16px}.u div{font-size:13px;color:#6d5a73;margin-top:3px}.em{direction:ltr;text-align:right;word-break:break-all}.t{margin:8px 0;font-size:14px}input{display:block;width:100%;box-sizing:border-box;padding:12px;margin:8px 0;border:1px solid #ddd;border-radius:10px;font-size:16px}button{padding:12px 20px;border:0;border-radius:10px;background:#a878f0;color:#fff;font-size:16px}</style></head><body>
+<h1>لوحة المالك</h1><div id="o">...</div>
 <script>
-const o=document.getElementById('o');const tk=localStorage.token;
-const fmt=(t)=>t?new Date(t).toLocaleString():'-';
+const o=document.getElementById('o');
+const fmt=(t)=>t?new Date(t).toLocaleString('ar-MA-u-nu-latn',{dateStyle:'short',timeStyle:'short'}):'-';
 const mk=(tag,txt,cls)=>{const e=document.createElement(tag);if(txt!==undefined)e.textContent=txt;if(cls)e.className=cls;return e};
-(async()=>{
- if(!tk){o.textContent='Open the app and log in with the owner account first, then reload /admin.';return}
- const r=await fetch('/api/admin/stats',{headers:{Authorization:'Bearer '+tk}});
- if(!r.ok){o.textContent='Not available for this account.';return}
- const d=await r.json();o.textContent='';
+function loginForm(msg){o.textContent='';o.append(mk('p',msg||'دخول المالك'));const e=mk('input');e.type='email';e.placeholder='البريد الإلكتروني';e.dir='ltr';e.autocomplete='email';const p=mk('input');p.type='password';p.placeholder='كلمة السر';p.dir='ltr';p.autocomplete='current-password';const b=mk('button','دخول');
+ b.onclick=async()=>{const r=await fetch('/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:e.value,password:p.value})});if(!r.ok)return loginForm('البريد أو كلمة السر غير صحيحة');const j=await r.json();sessionStorage.adminToken=j.token;load(j.token)};o.append(e,p,b)}
+let hide=true,D=null;
+function draw(){
+ o.textContent='';const d=D,s=d.stats;
  const g=mk('div','','g');
- [['Users',d.stats.users],['Paired',d.stats.paired],['Pairs',d.stats.pairs],['Active 24h',d.stats.active24h],['Active 7d',d.stats.active7d],['Orders',d.stats.orders]].forEach(([k,v])=>{const c=mk('div','','c');c.append(mk('b',v),mk('span',k));g.append(c)});
- o.append(g,mk('p','Storage: '+d.stats.storage+' | Signups per day: '+Object.entries(d.stats.signupsByDay).sort().slice(-14).map(([a,b])=>a.slice(5)+':'+b).join('  ')));
- const w=mk('div','','w'),t=mk('table'),h=mk('tr');['Name','Email','Signed up','Last active','Paired','Lang','Coins'].forEach(x=>h.append(mk('th',x)));t.append(h);
- d.users.forEach(u=>{const tr=mk('tr');[u.name,u.email,fmt(u.created),fmt(u.lastSeen),u.paired?'yes':'no',u.lang,u.coins].forEach(x=>tr.append(mk('td',x)));t.append(tr)});
- w.append(t);o.append(w);
-})();
+ [['المستخدمون',s.users],['مرتبطون',s.paired],['الأزواج',s.pairs],['نشطون (24 ساعة)',s.active24h],['نشطون (7 أيام)',s.active7d],['الطلبات',s.orders]].forEach(([k,v])=>{const c=mk('div','','c');c.append(mk('b',v),mk('span',k));g.append(c)});
+ o.append(g,mk('p','التخزين: '+s.storage,'t'));
+ const b=mk('button',hide?'إظهار حسابات الاختبار':'إخفاء حسابات الاختبار');b.onclick=()=>{hide=!hide;draw()};o.append(b);
+ const us=d.users.filter(u=>!hide||!/@(t|test)\.example$|\.example$/i.test(u.email||''));
+ o.append(mk('p','عدد المعروضين: '+us.length,'t'));
+ us.forEach(u=>{const c=mk('div','','u');c.append(mk('b',u.name||'-'),mk('div',u.email,'em'),mk('div','التسجيل: '+fmt(u.created)),mk('div','آخر نشاط: '+fmt(u.lastSeen)),mk('div',(u.paired?'مرتبط':'غير مرتبط')+' · '+u.lang+' · '+u.coins+' عملة'));o.append(c)});
+}
+async function load(tk){
+ if(!tk)return loginForm();
+ const r=await fetch('/api/admin/stats',{headers:{Authorization:'Bearer '+tk}});
+ if(!r.ok){sessionStorage.removeItem('adminToken');return loginForm('هذا الحساب ليس حساب المالك. ادخل ببريد المالك.')}
+ D=await r.json();draw();
+}
+load(sessionStorage.adminToken||localStorage.token||'').catch(()=>loginForm());
 </script></body></html>
