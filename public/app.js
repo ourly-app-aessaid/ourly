@@ -252,6 +252,8 @@ const LUDO_START = [0, 26], LUDO_SAFE = [0, 8, 13, 21, 26, 34, 39, 47];
 const LUDO_BASE = [[[2, 2], [2, 3], [3, 2], [3, 3]], [[11, 11], [11, 12], [12, 11], [12, 12]]];
 const LUDO_LANE = [[1, 2, 3, 4, 5].map((c) => [7, c]), [13, 12, 11, 10, 9].map((c) => [7, c])];
 function ludoXY(p, t, pos) { return pos < 0 ? LUDO_BASE[p][t] : pos <= 50 ? LUDO_TRACK[(LUDO_START[p] + pos) % 52] : LUDO_LANE[p][pos - 51]; }
+const PIPS = [[], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]];
+const die = (n, big) => `<span class="die${big ? ' big' : ''}">${Array.from({ length: 9 }, (_, i) => `<i${PIPS[n].includes(i) ? ' class="on"' : ''}></i>`).join('')}</span>`;
 function sLudo(s) {
   const me = myIdx(), cells = {};
   const put = (r, c, cls) => { const k = r + ',' + c; cells[k] = (cells[k] || '') + ' ' + cls; };
@@ -277,8 +279,8 @@ function sLudo(s) {
   else if (s.dice !== null) msg = mine ? '👆 ' + T('ludoPick') : '⏳ ' + T('theirTurn');
   else msg = mine ? '🎲 ' + T('yourTurn') : '⏳ ' + T('theirTurn');
   const L2 = s.last; let note = '';
-  if (L2) { const who = L2.p === me ? T('you') : esc(S.partner.name); note = `${who}: 🎲 <b>${L2.d}</b>` + (L2.note === 'none' ? ' · ' + T('ludoNone') : L2.note === 'sixes' ? ' · ' + T('ludoSixes') : '') + (L2.cap ? ' · 💥 ' + T('ludoCap') : ''); }
-  const roll = s.winner === null && mine && s.dice === null ? `<button class="btn" data-a="game" data-g="ludo" data-do="roll">🎲 ${T('roll')}</button>` : '';
+  if (L2) { const who = L2.p === me ? T('you') : esc(S.partner.name); note = `${who}: ${die(L2.d, true)}` + (L2.note === 'none' ? ' · ' + T('ludoNone') : L2.note === 'sixes' ? ' · ' + T('ludoSixes') : '') + (L2.cap ? ' · 💥 ' + T('ludoCap') : ''); }
+  const roll = s.winner === null && mine && s.dice === null ? `<button class="btn" data-a="game" data-g="ludo" data-do="roll">${die(5)} ${T('roll')}</button>` : '';
   return `${scoreLine(s)}<div class="status">${msg}</div><div class="lnote">${note}</div><div class="lboard">${g}</div><div class="lhome"><span class="tk p${me}"></span> ${T('ludoHome')} <b>${home(me)}/4</b> · <span class="tk p${1 - me}"></span> <b>${home(1 - me)}/4</b></div>${roll}${s.winner !== null ? `<button class="btn" data-a="game" data-g="ludo" data-do="reset">${T('again')}</button>` : ''}`;
 }
 
@@ -374,8 +376,8 @@ const A = {
     errMsg = r.error ? ({ not_found: T('notFound'), taken: T('taken'), rate: T('rate') }[r.error] || r.error) : ''; render();
   },
   cancelreq() { api('/cancel', {}); }, accept() { api('/accept', {}); }, decline() { api('/decline', {}); },
-  tab(el) { tab = el.dataset.v; screen = null; render(); window.scrollTo(0, 0); },
-  screen(el) { screen = el.dataset.v || null; quiz.self = null; render(); window.scrollTo(0, 0); },
+  tab(el) { tab = el.dataset.v; screen = null; navPush(); render(); window.scrollTo(0, 0); },
+  screen(el) { screen = el.dataset.v || null; quiz.self = null; navPush(); render(); window.scrollTo(0, 0); },
   async tap() { if (navigator.vibrate) navigator.vibrate(40); await api('/send', { kind: 'tap' }); toast(T('thinkingSent')); },
   async send(el) { const r = await api('/send', { kind: el.dataset.k, key: el.dataset.v }); if (!r.error) toast('✓ ' + T('sentOk')); },
   async stlock(el) {
@@ -383,7 +385,7 @@ const A = {
     if (S.me.stickerCredits > 0) { const r = await api('/sticker/unlock', { key: k }); if (r && !r.error) toast('✓ ' + STICKERS[k]); return; }
     modal = { type: 'ad', kind: 'sticker', pick: k }; adLeft = 5; render(); const t = setInterval(() => { adLeft--; if (adLeft <= 0) clearInterval(t); render(); }, 1000);
   },
-  gotoshop() { tab = 'shop'; render(); },
+  gotoshop() { tab = 'shop'; screen = null; navPush(); render(); },
   dailysend() { api('/daily', { text: $('#dans').value }); },
   game(el) { const d = el.dataset; const b = { game: d.g }; if (d.i !== undefined) b.i = +d.i; if (d.col !== undefined) b.col = +d.col; if (d.c !== undefined) b.c = +d.c; if (d.do) b.do = d.do; if (d.ch) b.ch = d.ch; if (d.t !== undefined) b.t = +d.t; api('/game', b); },
   setword() { api('/game', { game: 'word', do: 'set', word: $('#wd').value }); },
@@ -447,6 +449,16 @@ async function authCall(p, body) {
 function keepName() { window._nm = $('#nm') && $('#nm').value; }
 document.addEventListener('click', (e) => { const el = e.target.closest('[data-a]'); if (el && A[el.dataset.a]) A[el.dataset.a](el); });
 document.addEventListener('change', (e) => { if (e.target.id === 'meet' && e.target.value) api('/meet', { at: e.target.value }); });
+// Phone back button: every tab/screen change is a history entry, so Back goes to the previous page (or home), not out of the app.
+let _navKey = 'home|';
+function navPush() { const k = tab + '|' + (screen || ''); if (k === _navKey) return; _navKey = k; history.pushState({ t: tab, s: screen }, ''); }
+history.replaceState({ t: 'home', s: null }, '');
+window.addEventListener('popstate', (e) => {
+  if (CH.el) chClose();
+  const st = e.state || { t: 'home', s: null }; tab = st.t; screen = st.s; _navKey = tab + '|' + (screen || ''); quiz.self = null;
+  if (modal && modal.type !== 'ad') modal = null;
+  if (S) render(); window.scrollTo(0, 0);
+});
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 if (token) { connect(); refresh(); } else render();
 // Returning from PayPal: ?pp=return&token=<orderId>. The server captures and verifies before crediting.
@@ -490,7 +502,8 @@ function chatOpen() {
   const el = document.createElement('div'); el.id = 'chatov'; el.dir = L() === 'ar' ? 'rtl' : 'ltr';
   el.innerHTML = `<div class="chh"><button class="lv-b" id="chx">${L() === 'ar' ? '→' : '←'}</button><div><b>${avHtml(S.partner.avatar, S.partner.gender)} ${esc(S.partner.name)}</b><small id="chty"></small></div></div><div id="chl" class="chl"></div><div id="cht" class="cht2" style="display:none"></div><div class="chbar"><button class="lv-b" id="chst">😊</button><input id="chin" maxlength="1000" placeholder="${T('typeMsg')}" autocomplete="off"><button class="lv-b" id="chmic">🎤</button><button class="lv-b go" id="chgo">➤</button></div>`;
   document.body.appendChild(el); CH.el = el; CH.tray = false;
-  el.querySelector('#chx').onclick = chClose;
+  history.pushState({ t: tab, s: screen, chat: 1 }, '');
+  el.querySelector('#chx').onclick = () => { if (history.state && history.state.chat) history.back(); else chClose(); };
   const inp = el.querySelector('#chin');
   const send = async () => { const t = inp.value.trim(); if (!t) return; inp.value = ''; await chSend({ text: t }); };
   el.querySelector('#chgo').onclick = send;
