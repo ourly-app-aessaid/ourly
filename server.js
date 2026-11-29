@@ -13,10 +13,11 @@ const clientIp = (req) => String(req.headers['cf-connecting-ip'] || req.headers[
 
 // ---------- storage (adapter in store.js; sqlite by default) ----------
 const store = require('./store')(DATA_DIR);
+const NINJA = '🥷';
 const AVATARS = ['👨','👩','🧔','👱‍♀️','🧑‍🎤','👸','🤴','🦸','🦸‍♀️','🧙','🧚','🧛','🥷','👳','🧕','😎','🤩','🥰','😺','🐻','🐼','🦊','🐯','🦁','🐨','🐰','🐸','🦄','🐧','🦋','🐬','🦉','🌹','🌙','⭐','🔥','🍓','🌸','🎧','🚀'];
 let db = { users: {}, pairs: {}, orders: {} };
 const ready = Promise.resolve(store.init ? store.init() : store.load()).then((o) => { db = o || db; db.users = db.users || {}; db.pairs = db.pairs || {}; db.orders = db.orders || {};
-  for (const x of Object.values(db.users)) if (x.avatar && !AVATARS.includes(x.avatar)) x.avatar = '';
+  for (const x of Object.values(db.users)) if (x.avatar && (!AVATARS.includes(x.avatar) || (x.avatar === NINJA && x.id !== db.ownerId))) x.avatar = '';
   for (const x of Object.values(db.pairs)) { delete x.photo; delete x.album; }
   flush(); });
 let saveT = null;
@@ -47,6 +48,7 @@ const NOTI = {
   req: { ar: (n) => `${n} يريد الربط معك 💞`, en: (n) => `${n} wants to connect 💞`, fr: (n) => `${n} veut se connecter 💞` },
   gift: { ar: (n) => `${n} أرسل لك هدية 🎁`, en: (n) => `${n} sent you a gift 🎁`, fr: (n) => `${n} t'a envoyé un cadeau 🎁` },
   live: { ar: (n) => `${n} يكتب لك على الشاشة ✍️`, en: (n) => `${n} is writing to you ✍️`, fr: (n) => `${n} t'écrit en direct ✍️` },
+  chat: { ar: (n) => `${n} أرسل لك رسالة 💬`, en: (n) => `${n} sent you a message 💬`, fr: (n) => `${n} t'a envoyé un message 💬` },
   acc: { ar: (n) => `${n} قبل طلبك 🎉`, en: (n) => `${n} accepted your request 🎉`, fr: (n) => `${n} a accepté ta demande 🎉` },
 };
 function notifyUser(uid, kind, fromName) { // best effort, only when the user has no open app; text carries no message content
@@ -58,7 +60,8 @@ function notifyUser(uid, kind, fromName) { // best effort, only when the user ha
     if (gone.length) { t.push = t.push.filter((s) => !gone.includes(s)); save(); }
   }).catch(() => {});
 }
-function liveTo(uid, payload) { for (const r of (streams.get(uid) || [])) { try { r.write('event: live\ndata: ' + JSON.stringify(payload) + '\n\n'); } catch (e) {} } }
+function sseTo(uid, ev, payload) { for (const r of (streams.get(uid) || [])) { try { r.write('event: ' + ev + '\ndata: ' + JSON.stringify(payload) + '\n\n'); } catch (e) {} } }
+function liveTo(uid, payload) { sseTo(uid, 'live', payload); }
 const num = (x, a, b) => Math.min(b, Math.max(a, Number(x) || 0));
 const hex = (c) => (/^#[0-9a-f]{6}$/i.test(String(c)) ? String(c) : '#222222');
 const OWNER_COINS = 1000000;
@@ -293,7 +296,7 @@ const payments = require('./payments');
 
 // ---------- state view ----------
 function meView(u) {
-  return { notice: getNotice(), isOwner: isOwner(u), avatar: u.avatar || '', avatars: AVATARS, id: u.id, email: u.email, name: u.name, gender: u.gender, lang: u.lang, tz: u.tz, code: u.code, coins: u.coins, gifts: u.gifts || 0, paidGifts: u.paidGifts || 0, freeGifts: u.freeGifts || 0, owned: [],
+  return { notice: getNotice(), isOwner: isOwner(u), avatar: u.avatar || (isOwner(u) ? NINJA : ''), avatars: isOwner(u) ? AVATARS : AVATARS.filter((v) => v !== NINJA), id: u.id, email: u.email, name: u.name, gender: u.gender, lang: u.lang, tz: u.tz, code: u.code, coins: u.coins, gifts: u.gifts || 0, paidGifts: u.paidGifts || 0, freeGifts: u.freeGifts || 0, owned: [],
     premiumUntil: u.premiumUntil || 0, subUntil: u.subUntil || 0, pushOn: (u.push || []).length > 0, stickers: u.stickers || [], stickerCredits: u.stickerCredits || 0, paired: !!u.pairId };
 }
 function stateFor(u) {
@@ -305,11 +308,11 @@ function stateFor(u) {
     const pt = partnerOf(pair, u.id); const a = activity(pair); const d = today();
     const dq = (pair.daily = pair.daily && pair.daily.date === d ? pair.daily : { date: d, q: dayNum() % 14, ans: {} });
     const both = pair.users.every((x) => dq.ans[x]);
-    out.partner = { avatar: pt.avatar || '', name: pt.name, gender: pt.gender, tz: pt.tz, lastSeen: pt.lastSeen || 0, online: online(pt.id) };
+    out.partner = { avatar: pt.avatar || (isOwner(pt) ? NINJA : ''), name: pt.name, gender: pt.gender, tz: pt.tz, lastSeen: pt.lastSeen || 0, online: online(pt.id) };
     out.pair = {
       idx: pidx(pair, u.id), type: pair.type, streak: touchStreak(u, pair, pt),
       streakToday: !!(pair.st && pair.st.last === localDay(u.tz, now())),
-      meetAt: pair.meetAt || null, completeness: completeness(pair), cats: CATS,
+      meetAt: pair.meetAt || null, completeness: completeness(pair), chatUnread: (pair.chat || []).filter((m) => m.by !== u.id && m.n > ((pair.chatSeen || {})[u.id] || 0)).length, cats: CATS,
       done: { me: a[u.id], partner: a[pt.id] },
       daily: { q: dq.q, mine: dq.ans[u.id] || null, answered: !!dq.ans[pt.id], both, theirs: both ? dq.ans[pt.id] : null },
       inbox: (pair.inbox || []).slice(-30).map((m) => ({ id: m.id, mine: m.from === u.id, kind: m.kind, key: m.key, ts: m.ts, opened: m.kind !== 'gift' || !!m.opened })),
@@ -323,7 +326,7 @@ function stateFor(u) {
 function json(res, code, obj) { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); }
 function body(req) {
   return new Promise((ok) => {
-    let b = ''; req.on('data', (c) => { b += c; if (b.length > 20000) req.destroy(); });
+    let b = ''; req.on('data', (c) => { b += c; if (b.length > (req.url.startsWith('/api/chat') ? 260000 : 20000)) req.destroy(); });
     req.on('end', () => { try { ok(JSON.parse(b || '{}')); } catch (e) { ok({}); } });
   });
 }
@@ -513,7 +516,44 @@ async function api(req, res, url) {
     const pid = pt.id; if (ops.length) { liveTo(pid, { from: u.name, ops }); if (!online(pid) && (u.liveNotiAt || 0) < now() - 60000) { u.liveNotiAt = now(); notifyUser(pid, 'live', u.name); } }
     return json(res, 200, { ok: true, online: online(pid) });
   }
-  if (p === '/api/avatar') { const v = String(b.v || ''); if (v && !AVATARS.includes(v)) return json(res, 400, { error: 'avatar' }); u.avatar = v; return done(); }
+  if (p === '/api/chat/list') { // last 100 messages (voice audio is fetched on demand), plus read marks
+    const c = pair.chat || []; const seen = pair.chatSeen || {};
+    return json(res, 200, { items: c.slice(-100).map((m) => ({ n: m.n, by: m.by === u.id ? 'me' : 'pt', ts: m.ts, k: m.k, t: m.t, s: m.s, dur: m.dur, v: m.k === 'voice' ? !!m.d : undefined })), partnerSeen: seen[pt.id] || 0, mySeen: seen[u.id] || 0, last: c.length ? c[c.length - 1].n : 0 });
+  }
+  if (p === '/api/chat/voice') {
+    const m = (pair.chat || []).find((x) => x.n === Number(b.n) && x.k === 'voice'); if (!m || !m.d) return json(res, 404, { error: 'gone' });
+    return json(res, 200, { d: m.d });
+  }
+  if (p === '/api/chat/typing') { if (!limited('typ' + u.id, 20, 10000)) sseTo(pt.id, 'typing', { from: u.name }); return json(res, 200, { ok: true }); }
+  if (p === '/api/chat/read') {
+    pair.chatSeen = pair.chatSeen || {}; const n = Math.max(0, Math.floor(Number(b.upto) || 0));
+    if (n > (pair.chatSeen[u.id] || 0)) { pair.chatSeen[u.id] = n; save(); sseTo(pt.id, 'chat', { read: n }); }
+    return json(res, 200, { ok: true });
+  }
+  if (p === '/api/chat') { // send {text} | {sticker} | {voice:{data,dur}}; pair-only, rate limited, type/size checked
+    if (limited('chat' + u.id, 60, 60000)) return json(res, 429, { error: 'rate' });
+    pair.chat = pair.chat || []; const m = { n: (pair.chatN = (pair.chatN || 0) + 1), by: u.id, ts: now() };
+    if (b.voice) {
+      const d = String(b.voice.data || ''), dur = Math.round(Number(b.voice.dur) || 0);
+      if (!/^data:audio\/(webm|ogg|mp4|mpeg|aac|x-m4a)[;,][A-Za-z0-9+\/=;,.\-_ ]*$/.test(d) || d.length > 190000 || dur < 1 || dur > 60) return json(res, 400, { error: 'voice' });
+      if (limited('chatv' + u.id, 20, 600000)) return json(res, 429, { error: 'rate' });
+      m.k = 'voice'; m.d = d; m.dur = dur;
+    } else if (b.sticker) {
+      const key = String(b.sticker);
+      if (!(FREE_STICKERS.includes(key) || EXTRA_STICKERS.includes(key))) return json(res, 400, { error: 'key' });
+      if (!(FREE_STICKERS.includes(key) || (u.stickers || []).includes(key) || ((u.subUntil || 0) > now()))) return json(res, 403, { error: 'locked' });
+      m.k = 'sticker'; m.s = key;
+    } else {
+      const t = clean(b.text, 1000); if (!t) return json(res, 400, { error: 'text' }); m.k = 'text'; m.t = t;
+    }
+    pair.chat.push(m);
+    if (pair.chat.length > 300) pair.chat = pair.chat.slice(-300);
+    let vc = 0; for (let i = pair.chat.length - 1; i >= 0; i--) if (pair.chat[i].k === 'voice' && pair.chat[i].d && ++vc > 30) delete pair.chat[i].d; // keep audio for the latest 30 voice notes only
+    pair.chatSeen = pair.chatSeen || {}; pair.chatSeen[u.id] = m.n; save();
+    sseTo(pt.id, 'chat', { n: m.n }); if (!online(pt.id) && (u.chatNotiAt || 0) < now() - 30000) { u.chatNotiAt = now(); notifyUser(pt.id, 'chat', u.name); }
+    return json(res, 200, { ok: true, n: m.n });
+  }
+  if (p === '/api/avatar') { const v = String(b.v || ''); if (v && (!AVATARS.includes(v) || (v === NINJA && !isOwner(u)))) return json(res, 400, { error: 'avatar' }); u.avatar = v; return done(); }
   if (p === '/api/daily') {
     const d = today(); const t = clean(b.text, 200);
     if (!t) return json(res, 400, { error: 'text' });
