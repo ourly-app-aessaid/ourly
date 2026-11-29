@@ -116,6 +116,7 @@ function ago(ts) {
   if (s < 60) return rf.format(-s, 'second'); if (s < 3600) return rf.format(-Math.round(s / 60), 'minute');
   if (s < 86400) return rf.format(-Math.round(s / 3600), 'hour'); return rf.format(-Math.round(s / 86400), 'day');
 }
+const PAY_UI = false; // real-money purchase UI hidden everywhere (code and data kept). Set true to re-enable PayPal buttons.
 const isPremium = () => S.me.premiumUntil > Date.now() || S.me.subUntil > Date.now();
 const isSub = () => S.me.subUntil > Date.now();
 const isBonus = () => S.me.bonusUntil > Date.now();
@@ -234,12 +235,12 @@ function viewShop() {
   const next = BADGE_STEPS.find((x) => x > m.gifts); const earned = BADGE_STEPS.filter((x) => x <= m.gifts);
   const toFree = FREE_GIFT_EVERY - (m.paidGifts % FREE_GIFT_EVERY);
   let h = `<div class="card hero"><div class="avatar">🪙</div><div><b>${m.coins} ${T('coins')}</b></div></div>`;
-  h += `<div class="card"><h3>💰 ${T('buyCoins')}</h3><div class="row packs">${COIN_PACKS.map((p) => `<button class="btn ghost" style="padding:12px 4px" data-a="pack" data-v="${p.id}">🪙 ${p.coins}<br><small>${p.mad} ${T('mad')}</small></button>`).join('')}</div></div>`;
+  if (PAY_UI) h += `<div class="card"><h3>💰 ${T('buyCoins')}</h3><div class="row packs">${COIN_PACKS.map((p) => `<button class="btn ghost" style="padding:12px 4px" data-a="pack" data-v="${p.id}">🪙 ${p.coins}<br><small>${p.mad} ${T('mad')}</small></button>`).join('')}</div></div>`;
   h += `<div class="card"><h3>🏅 ${T('rewards')}</h3><div class="row stat"><div><div class="n">${m.gifts}</div><small>${T('giftsSent')}</small></div><div><div class="n">${m.freeGifts}</div><small>${T('freeGiftCredits')}</small></div></div>
    <div class="cats" style="margin:8px 0">${BADGE_STEPS.map((x) => `<span class="${earned.includes(x) ? 'both' : ''}" style="${earned.includes(x) ? '' : 'opacity:.5'}">${BADGE_ICONS[x]} ${x}</span>`).join('')}</div>
    <p class="sub" style="font-size:12px;margin:0">${T('freeGiftRule')} (${toFree}/${FREE_GIFT_EVERY})</p></div>`;
   for (const g in GIFT_GROUPS) h += `<div class="card"><h3>${pick(GIFT_GROUP_NAMES[g])}</h3><div class="shop-grid">${GIFT_GROUPS[g].map((id) => `<div class="item"><i>${STICKERS[id]}</i><small>${GIFT_NAMES[L()][id]}</small><button class="btn small" data-a="gift" data-v="${id}">🪙 ${GIFTS[id]}</button>${m.freeGifts > 0 && GIFTS[id] <= FREE_GIFT_MAX ? `<button class="btn ghost small" data-a="gift" data-v="${id}" data-free="1">${T('useFree')}</button>` : ''}</div>`).join('')}</div></div>`;
-  h += `<div class="card"><h3>⭐ ${T('premium')}</h3><p class="sub">${T('premiumPerks')}</p>${isSub() ? `<p class="badge">✓ ${T('premiumOn')} · ${new Date(S.me.subUntil).toLocaleDateString()}</p>` : ''}<div class="row"><button class="btn ghost" data-a="premium" data-v="month">${T('month')}<br><small>30 ${T('mad')}</small></button><button class="btn ghost" data-a="premium" data-v="year">${T('year')}<br><small>250 ${T('mad')}</small></button></div></div>`;
+  if (PAY_UI) h += `<div class="card"><h3>⭐ ${T('premium')}</h3><p class="sub">${T('premiumPerks')}</p>${isSub() ? `<p class="badge">✓ ${T('premiumOn')} · ${new Date(S.me.subUntil).toLocaleDateString()}</p>` : ''}<div class="row"><button class="btn ghost" data-a="premium" data-v="month">${T('month')}<br><small>30 ${T('mad')}</small></button><button class="btn ghost" data-a="premium" data-v="year">${T('year')}<br><small>250 ${T('mad')}</small></button></div></div>`;
   h += `<div class="card"><h3>📺 ${T('watchAd')}</h3>${S.me.premiumUntil > Date.now() ? `<p class="badge">⭐ ${T('premiumOn')} · ${Math.ceil(left / 60000)} ${T('minutes')} ${T('leftTime')}</p>` : ''}${isBonus() ? `<p class="badge">🌼 ${T('adStickers')}</p>` : ''}
    <button class="msg" data-a="ad" data-v="premium">⭐ ${T('adPremium')}</button><button class="msg" </div>`;
   return h;
@@ -651,4 +652,4 @@ function liveRecv(d) {
   if (!LV.el) liveOpen(true, d.from); else if (LV.el.querySelector('#lvt')) LV.el.querySelector('#lvt').textContent = '✍️ ' + d.from;
   liveApply(d.ops); if (navigator.vibrate && d.ops.some((o) => o.t === 't')) navigator.vibrate(40);
   if (LV.auto) { clearTimeout(LV.idle); LV.idle = setTimeout(() => { if (LV.auto) liveClose(); }, 45000); }
-    }
+                                                                                                          }
