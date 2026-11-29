@@ -180,3 +180,5 @@ h1{margin:0;text-align:center}.sub{color:var(--muted);text-align:center;margin:0
 .lfull .mbar{margin:4px 8px;width:auto}
 
 .mbar button.sk{font-size:12px;font-weight:700;width:40px}
+
+.ldp .dsel{display:inline-block;background:none;border:2px solid transparent;border-radius:10px;padding:1px;margin:0 2px;vertical-align:middle}.ldp .dsel.on{border-color:#ffd54f;box-shadow:0 0 8px #ffd54f}.ldp .dsel.used{opacity:.3}.lside .ldp .die.big,.lside .rollbtn .die{width:38px;height:38px}.lside .rollbtn{display:flex;gap:4px;background:none;border:0}
