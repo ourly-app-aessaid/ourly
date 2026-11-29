@@ -1,0 +1,364 @@
+'use strict';
+let S = null, tab = 'home', screen = null, token = localStorage.token || '';
+let lang = localStorage.lang || 'ar', gender = 'm', relation = 'couple', modal = null, errMsg = '';
+let quiz = { self: null }, draw = { color: '#ff7a8a', w: 5, cur: null }, adLeft = 0, timers = {};
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const L = () => (S ? S.me.lang : lang);
+const T = (k) => (STR[L()][k] ?? STR.en[k] ?? k);
+const pick = (o) => o[L()] || o.en;
+const locale = () => ({ ar: 'ar-u-nu-latn', en: 'en', fr: 'fr' }[L()]);
+const myTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+
+async function api(p, body) {
+  try {
+    const r = await fetch('/api' + p, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: body ? JSON.stringify(body) : undefined });
+    const j = await r.json();
+    if (r.status === 401) { localStorage.removeItem('token'); token = ''; S = null; render(); return { error: 'auth' }; }
+    if (j.state) { S = j.state; notifyNew(); render(); }
+    return j;
+  } catch (e) { return { error: 'net' }; }
+}
+async function refresh() { const j = await api('/state'); if (!j.error) { S = j; notifyNew(); render(); } }
+function connect() {
+  if (!token || window.es) return;
+  window.es = new EventSource('/api/events?token=' + token);
+  window.es.addEventListener('state', refresh);
+  window.es.onopen = refresh;
+}
+let lastItem = localStorage.lastItem || '';
+function notifyNew() {
+  if (!S || !S.pair) return;
+  const inb = S.pair.inbox; const m = inb[inb.length - 1];
+  if (m && !m.mine && m.id !== lastItem) {
+    if (lastItem) { toast(itemText(m)); if (navigator.vibrate) navigator.vibrate(m.kind === 'tap' ? [80, 60, 80] : 60); window.pulseHome = true; }
+    lastItem = m.id; localStorage.lastItem = m.id;
+  }
+}
+function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(timers.toast); timers.toast = setTimeout(() => el.classList.remove('on'), 3200); }
+
+// ----- wording helpers -----
+function partnerTerm() { return TERM(L(), S.partner.gender, S.pair.type); }
+function ctxFor(toMe) { // who receives
+  const recvF = (toMe ? S.me.gender : S.partner.gender) === 'f';
+  const sendF = (toMe ? S.partner.gender : S.me.gender) === 'f';
+  return { term: TERM(L(), toMe ? S.me.gender : S.partner.gender, S.pair.type), f: recvF, from: sendF };
+}
+function itemText(m) {
+  const c = ctxFor(!m.mine);
+  if (m.kind === 'miss') return MISS[L()][m.key](c);
+  if (m.kind === 'dua') { const d = DUAS[m.key]; return d.ar(c); }
+  if (m.kind === 'tap') return '💗 ' + (m.mine ? T('thinkingSent') : S.partner.name + ' ' + T('thinkingGot'));
+  if (m.kind === 'gift') return (STICKERS[m.key] || '🎁') + ' ' + (GIFT_NAMES[L()][m.key] || '') + (m.mine ? '' : ' · ' + S.partner.name);
+  return STICKERS[m.key] || '❤️';
+}
+function fmtTime(tz) { try { return new Intl.DateTimeFormat(locale(), { hour: '2-digit', minute: '2-digit', timeZone: tz, hour12: false }).format(new Date()); } catch (e) { return '--:--'; } }
+function fmtDay(tz) { try { return new Intl.DateTimeFormat(locale(), { weekday: 'short', timeZone: tz }).format(new Date()); } catch (e) { return ''; } }
+function ago(ts) {
+  const s = Math.max(1, Math.round((Date.now() - ts) / 1000)); const rf = new Intl.RelativeTimeFormat(locale(), { numeric: 'auto' });
+  if (s < 60) return rf.format(-s, 'second'); if (s < 3600) return rf.format(-Math.round(s / 60), 'minute');
+  if (s < 86400) return rf.format(-Math.round(s / 3600), 'hour'); return rf.format(-Math.round(s / 86400), 'day');
+}
+const isPremium = () => S.me.premiumUntil > Date.now();
+const isBonus = () => S.me.bonusUntil > Date.now();
+const canUse = (id) => FREE_STICKERS.includes(id) || ((isPremium() || isBonus()) && EXTRA_STICKERS.includes(id));
+
+// ----- render -----
+function render() {
+  const keep = {}; let focusId = null, sel = null;
+  document.querySelectorAll('#app input,#app textarea').forEach((e) => { if (e.id) keep[e.id] = e.value; });
+  const ae = document.activeElement; if (ae && ae.id) { focusId = ae.id; sel = [ae.selectionStart, ae.selectionEnd]; }
+  document.documentElement.lang = L(); document.documentElement.dir = L() === 'ar' ? 'rtl' : 'ltr';
+  if (screen === 'draw' && S && S.pair && $('#cv')) { redrawCanvas(); return; }
+  const app = $('#app');
+  app.innerHTML = !token || !S ? viewOnboard() : !S.pair ? viewPairing() : viewMain();
+  for (const id in keep) { const e = document.getElementById(id); if (e && !e.dataset.nokeep) e.value = keep[id]; }
+  if (focusId) { const e = document.getElementById(focusId); if (e) { e.focus(); try { e.setSelectionRange(...sel); } catch (x) {} } }
+  if (screen === 'draw') setupCanvas();
+  window.pulseHome = false;
+  scheduleGameTimers();
+}
+function scheduleGameTimers() {
+  clearTimeout(timers.game);
+  if (!S || !S.pair) return;
+  const g = S.pair.games;
+  if (screen === 'rps' && g.rps.revealIn) timers.game = setTimeout(refresh, g.rps.revealIn + 150);
+  if (screen === 'memory' && g.memory.flipped.length === 2) timers.game = setTimeout(refresh, 1450);
+}
+setInterval(() => { const a = document.activeElement; if (S && S.pair && !(a && /INPUT|TEXTAREA/.test(a.tagName)) && screen !== 'draw') render(); }, 30000);
+setInterval(() => { if (S) refresh(); }, 20000);
+
+let authMode = 'signup', authErr = '', authInfo = '';
+function viewOnboard() {
+  lang = lang || 'ar';
+  const l = (c, n) => `<button class="chip ${lang === c ? 'on' : ''}" data-a="setlang" data-v="${c}">${n}</button>`;
+  const tt = (k) => STR[lang][k];
+  const tabs = `<div class="chips" style="justify-content:center"><button class="chip ${authMode === 'signup' ? 'on' : ''}" data-a="authmode" data-v="signup">${tt('signup')}</button><button class="chip ${authMode === 'login' ? 'on' : ''}" data-a="authmode" data-v="login">${tt('login')}</button></div>`;
+  let form;
+  if (authMode === 'reset') form = `<input id="em" type="email" dir="ltr" placeholder="${tt('email')}" autocomplete="email"><input id="rc" dir="ltr" placeholder="${tt('resetCode')}" inputmode="numeric"><input id="pw" type="password" dir="ltr" placeholder="${tt('newPw')}" autocomplete="new-password">
+    <button class="btn ghost" data-a="resetreq">${tt('sendReset')}</button><button class="btn" data-a="resetdo">${tt('doReset')}</button>`;
+  else form = `${authMode === 'signup' ? `<input id="nm" placeholder="${tt('name')}" maxlength="24" autocomplete="name">
+    <div><small class="sub" style="display:block;margin-bottom:6px">${tt('iam')}</small><div class="chips" style="justify-content:center"><button class="chip ${gender === 'm' ? 'on' : ''}" data-a="setgender" data-v="m">${tt('male')}</button><button class="chip ${gender === 'f' ? 'on' : ''}" data-a="setgender" data-v="f">${tt('female')}</button></div></div>` : ''}
+    <input id="em" type="email" dir="ltr" placeholder="${tt('email')}" autocomplete="email"><input id="pw" type="password" dir="ltr" placeholder="${tt('password')}" autocomplete="${authMode === 'signup' ? 'new-password' : 'current-password'}">
+    <button class="btn" data-a="${authMode === 'signup' ? 'register' : 'dologin'}">${authMode === 'signup' ? tt('create') : tt('login')}</button>
+    ${authMode === 'login' ? `<button class="back" style="text-align:center" data-a="authmode" data-v="reset">${tt('forgot')}</button>` : ''}`;
+  return `<div class="center"><div class="hero-big">💞</div><h1 class="logo" style="font-size:34px">${APP_NAME[lang]}</h1><p class="sub">${tt('tagline')}</p>
+  <div class="chips" style="justify-content:center">${l('ar', 'العربية')}${l('en', 'English')}${l('fr', 'Français')}</div>${tabs}${form}
+  ${authErr ? `<p style="color:#d33;text-align:center;margin:0">${authErr}</p>` : ''}${authInfo ? `<p style="color:#1f8a5c;text-align:center;margin:0">${authInfo}</p>` : ''}<p class="sub">🔒 ${tt('private')}</p></div>`;
+}
+function viewPairing() {
+  let h = `<div class="top"><span class="logo">${APP_NAME[L()]}</span></div><div class="main">`;
+  h += `<div class="card"><h3>${T('myCode')}</h3><div class="code">${esc(S.me.code)}</div><p class="sub" style="margin:8px 0">${T('myCodeHint')}</p><button class="btn ghost" data-a="copycode">${T('copy')}</button></div>`;
+  if (S.incoming) h += `<div class="card hero" style="flex-direction:column;align-items:stretch"><b>${esc(S.incoming.name)} ${T('wants')}</b><small>${S.incoming.type === 'couple' ? T('couple') : T('friends')}</small>
+    <div class="row" style="margin-top:8px"><button class="btn ghost" data-a="accept">${T('accept')}</button><button class="btn ghost" data-a="decline">${T('decline')}</button></div></div>`;
+  if (S.outgoing) h += `<div class="card"><b>${T('waiting')} ${esc(S.outgoing.name)}…</b><button class="btn ghost" style="margin-top:8px" data-a="cancelreq">${T('cancel')}</button></div>`;
+  else h += `<div class="card"><h3>${T('partnerCode')}</h3><input id="pc" dir="ltr" placeholder="XXXX-XXXX" style="text-align:center;letter-spacing:2px;text-transform:uppercase">
+    <h3 style="margin-top:12px">${T('relation')}</h3><div class="chips"><button class="chip ${relation === 'couple' ? 'on' : ''}" data-a="setrel" data-v="couple">${T('couple')}</button><button class="chip ${relation === 'friends' ? 'on' : ''}" data-a="setrel" data-v="friends">${T('friends')}</button></div>
+    ${errMsg ? `<p style="color:#d33;margin:8px 0 0">${errMsg}</p>` : ''}<button class="btn" style="margin-top:12px" data-a="request">${T('connect')}</button><p class="sub" style="margin-top:8px">${T('inviteHint')}</p></div>`;
+  h += `<div class="card"><div class="chips">${['ar', 'en', 'fr'].map((c) => `<button class="chip ${L() === c ? 'on' : ''}" data-a="profilelang" data-v="${c}">${{ ar: 'العربية', en: 'English', fr: 'Français' }[c]}</button>`).join('')}</div></div>`;
+  return h + '</div>';
+}
+function viewMain() {
+  const tabs = [['home', '🏠', 'home'], ['express', '💌', 'express'], ['games', '🎮', 'games'], ['shop', '🛍️', 'shop'], ['me', '👤', 'me']];
+  let body = screen ? viewScreen() : ({ home: viewHome, express: viewExpress, games: viewGames, shop: viewShop, me: viewMe }[tab])();
+  const nav = `<div class="nav">${tabs.map(([k, i, t]) => `<button class="${tab === k && !screen ? 'on' : ''}" data-a="tab" data-v="${k}"><i>${i}</i>${T(t)}</button>`).join('')}</div>`;
+  const ad = isPremium() ? '' : `<div class="ad">📢 ${T('testBanner')} · ca-app-pub-3940256099942544/6300978111</div>`;
+  return `<div class="top"><span class="logo">${APP_NAME[L()]}</span><span class="badge">🪙 ${S.me.coins}</span></div><div class="main">${body}</div>${ad}${nav}${modal ? viewModal() : ''}`;
+}
+function ring(pct) {
+  const r = 38, c = 2 * Math.PI * r;
+  return `<div class="ring"><svg width="86" height="86"><circle cx="43" cy="43" r="${r}" stroke="#f1e3ea" stroke-width="9" fill="none"/><circle cx="43" cy="43" r="${r}" stroke="url(#gr)" stroke-width="9" fill="none" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - pct / 100)}"/>
+  <defs><linearGradient id="gr"><stop offset="0" stop-color="#ff7a8a"/><stop offset="1" stop-color="#9b7bff"/></linearGradient></defs></svg><span>${pct}%</span></div>`;
+}
+function countdown() {
+  const at = S.pair.meetAt;
+  if (!at) return `<div class="card"><h3>⏳ ${T('countdown')}</h3><input type="datetime-local" id="meet" data-a-change="meet"><p class="sub" style="margin:6px 0 0">${T('setDate')}</p></div>`;
+  const ms = new Date(at).getTime() - Date.now();
+  if (ms <= 0) return `<div class="card"><h3>⏳ ${T('countdown')}</h3><div class="status">${T('meetNow')}</div><button class="btn ghost" data-a="clearmeet">${T('clear')}</button></div>`;
+  const d = Math.floor(ms / 86400000), h = Math.floor(ms / 3600000) % 24, m = Math.floor(ms / 60000) % 60;
+  return `<div class="card"><h3>⏳ ${T('countdown')}</h3><div class="row stat"><div><div class="n">${d}</div>${T('days')}</div><div><div class="n">${h}</div>${T('hours')}</div><div><div class="n">${m}</div>${T('minutes')}</div></div>
+   <button class="btn ghost small" style="margin-top:8px" data-a="clearmeet">${T('clear')}</button></div>`;
+}
+function viewHome() {
+  const P = S.partner, pr = S.pair;
+  const last = [...pr.inbox].reverse().find((m) => !m.mine);
+  const seen = P.online ? `<span class="dot"></span>${T('online')}` : `<span class="dot off"></span>${P.lastSeen ? T('lastSeen') + ' ' + ago(P.lastSeen) : T('never')}`;
+  const cats = pr.cats.map((c) => { const me = pr.done.me.includes(c), pa = pr.done.partner.includes(c); return `<span class="${me && pa ? 'both' : me ? 'me' : ''}">${me ? '✓' : '○'}${pa ? '✓' : '○'} ${T('cat' + c)}</span>`; }).join('');
+  const dq = pr.daily;
+  return `<div class="card hero"><div class="avatar">${P.gender === 'f' ? '👩' : '👨'}</div><div><b>${esc(P.name)}</b><small>${partnerTerm().replace(/^(my|mon|ma) /, '')}</small><small>${seen}</small></div></div>
+  <div class="card"><h3>🕒 ${T('localTime')}</h3><div class="clocks"><div class="clock"><small>${T('you')} · ${fmtDay(S.me.tz)}</small><b>${fmtTime(S.me.tz)}</b></div><div class="clock"><small>${esc(P.name)} · ${fmtDay(P.tz)}</small><b>${fmtTime(P.tz)}</b></div></div></div>
+  <div class="card"><div class="row"><div class="stat"><div class="n">🔥 ${pr.streak}</div><small>${T('streak')}</small></div><div class="stat">${ring(pr.completeness)}<small>${T('badge')}</small></div></div><div class="cats" style="margin-top:8px">${cats}</div></div>
+  <button class="btn big ${window.pulseHome ? 'pulse' : ''}" data-a="tap">${T('thinking')}</button>
+  ${last ? `<div class="card ${window.pulseHome ? 'pulse' : ''}"><h3>${T('lastMsg')} · ${ago(last.ts)}</h3><div class="${last.kind === 'sticker' || last.kind === 'gift' ? 'big-emoji' : ''}" style="line-height:1.7">${esc(itemText(last))}</div></div>` : ''}
+  <button class="card" style="text-align:start" data-a="screen" data-v="daily"><h3>❓ ${T('daily')}</h3><b>${esc(pick({ ar: DAILY_Q[dq.q][0], en: DAILY_Q[dq.q][1], fr: DAILY_Q[dq.q][2] }))}</b><div class="sub" style="text-align:start;margin-top:4px">${dq.both ? '✅ ' + T('dailyBoth') : dq.mine ? '⏳ ' + T('dailyWait') : dq.answered ? '💬 ' + esc(P.name) + ' ✓' : ''}</div></button>
+  ${countdown()}`;
+}
+function viewExpress() {
+  const c = ctxFor(false);
+  const miss = MISS[L()].map((f, i) => `<button class="msg" data-a="send" data-k="miss" data-v="${i}">${esc(f(c))}</button>`).join('');
+  const duas = DUAS.map((d, i) => `<button class="msg dua" data-a="send" data-k="dua" data-v="${i}"><span lang="ar" dir="rtl">${esc(d.ar(c))}</span>${L() !== 'ar' ? `<small>${esc(d[L()])}</small>` : ''}</button>`).join('');
+  const allSt = [...FREE_STICKERS, ...EXTRA_STICKERS];
+  const st = allSt.map((id) => `<button class="st ${canUse(id) ? '' : 'lock'}" data-a="${canUse(id) ? 'send' : 'gotoshop'}" data-k="sticker" data-v="${id}">${STICKERS[id]}</button>`).join('');
+  return `<div class="card"><h3>💕 ${T('miss')}</h3>${miss}</div><div class="card"><h3>🤲 ${T('duas')}</h3>${duas}</div><div class="card"><h3>🌹 ${T('stickers')}</h3><div class="stickers">${st}</div><p class="sub" style="margin:8px 0 0;font-size:12px">${T('extraStickers')}</p></div>`;
+}
+const GAMES = [['xo', '❌⭕'], ['rps', '✊'], ['c4', '🔴'], ['memory', '🃏'], ['word', '🔤'], ['quiz', '💭'], ['draw', '🎨']];
+function viewGames() {
+  return `<div class="gcards">${GAMES.map(([k, i]) => `<button class="gc" data-a="screen" data-v="${k}"><i>${i}</i><b>${T('g_' + k)}</b><small>${T('d_' + k)}</small></button>`).join('')}</div>`;
+}
+function viewShop() {
+  const left = Math.max(0, S.me.premiumUntil - Date.now()); const m = S.me;
+  const next = BADGE_STEPS.find((x) => x > m.gifts); const earned = BADGE_STEPS.filter((x) => x <= m.gifts);
+  const toFree = FREE_GIFT_EVERY - (m.paidGifts % FREE_GIFT_EVERY);
+  let h = `<div class="card hero"><div class="avatar">🪙</div><div><b>${m.coins} ${T('coins')}</b><small>${T('mockNote')}</small></div></div>`;
+  h += `<div class="card"><h3>💰 ${T('buyCoins')}</h3><div class="row">${COIN_PACKS.map((p) => `<button class="btn ghost" style="padding:12px 4px" data-a="pack" data-v="${p.id}">🪙 ${p.coins}<br><small>${p.mad} ${T('mad')}</small></button>`).join('')}</div></div>`;
+  h += `<div class="card"><h3>🏅 ${T('rewards')}</h3><div class="row stat"><div><div class="n">${m.gifts}</div><small>${T('giftsSent')}</small></div><div><div class="n">${m.freeGifts}</div><small>${T('freeGiftCredits')}</small></div></div>
+   <div class="cats" style="margin:8px 0">${BADGE_STEPS.map((x) => `<span class="${earned.includes(x) ? 'both' : ''}" style="${earned.includes(x) ? '' : 'opacity:.5'}">${BADGE_ICONS[x]} ${x}</span>`).join('')}</div>
+   <p class="sub" style="font-size:12px;margin:0">${T('freeGiftRule')} (${toFree}/${FREE_GIFT_EVERY})</p></div>`;
+  for (const g in GIFT_GROUPS) h += `<div class="card"><h3>${pick(GIFT_GROUP_NAMES[g])}</h3><div class="shop-grid">${GIFT_GROUPS[g].map((id) => `<div class="item"><i>${STICKERS[id]}</i><small>${GIFT_NAMES[L()][id]}</small><button class="btn small" data-a="gift" data-v="${id}">🪙 ${GIFTS[id]}</button>${m.freeGifts > 0 && GIFTS[id] <= FREE_GIFT_MAX ? `<button class="btn ghost small" data-a="gift" data-v="${id}" data-free="1">${T('useFree')}</button>` : ''}</div>`).join('')}</div></div>`;
+  h += `<div class="card"><h3>📺 ${T('watchAd')}</h3>${isPremium() ? `<p class="badge">⭐ ${T('premiumOn')} · ${Math.ceil(left / 60000)} ${T('minutes')} ${T('leftTime')}</p>` : ''}${isBonus() ? `<p class="badge">🌼 ${T('adStickers')}</p>` : ''}
+   <button class="msg" data-a="ad" data-v="premium">⭐ ${T('adPremium')}</button><button class="msg" data-a="ad" data-v="stickers">🌼 ${T('adStickers')}</button></div>`;
+  return h;
+}
+function viewMe() {
+  return `<div class="card"><h3>${T('myCode')}</h3><div class="code">${esc(S.me.code)}</div><p class="sub" style="margin:8px 0">${T('myCodeHint')}</p></div>
+  <div class="card"><h3>${T('name')}</h3><div class="row"><input id="myname" value="${esc(S.me.name)}" maxlength="24"><button class="btn small" data-a="savename">${T('save')}</button></div>
+   <h3 style="margin-top:12px">${T('language')}</h3><div class="chips">${['ar', 'en', 'fr'].map((c) => `<button class="chip ${L() === c ? 'on' : ''}" data-a="profilelang" data-v="${c}">${{ ar: 'العربية', en: 'English', fr: 'Français' }[c]}</button>`).join('')}</div>
+   <h3 style="margin-top:12px">${T('iam')}</h3><div class="chips"><button class="chip ${S.me.gender === 'm' ? 'on' : ''}" data-a="profilegender" data-v="m">${T('male')}</button><button class="chip ${S.me.gender === 'f' ? 'on' : ''}" data-a="profilegender" data-v="f">${T('female')}</button></div></div>
+  <div class="card"><p class="sub" dir="ltr">${T('account')}: ${esc(S.me.email)}</p><p class="sub">🔒 ${T('private')}</p><p class="sub">${T('stubNote')}</p><button class="btn ghost" data-a="unlink">${T('unlink')}</button><button class="btn ghost" style="margin-top:8px" data-a="logout">${T('logout')}</button></div>`;
+}
+function viewModal() {
+  if (modal.type === 'ad') return `<div class="modal"><div class="card"><h3>📺 ${T('adTitle')}</h3><p>${T('adBody')}</p><small style="color:var(--muted);direction:ltr;display:block">ca-app-pub-3940256099942544/5224354917</small>
+   <button class="btn" style="margin-top:12px" data-a="claim" ${adLeft > 0 ? 'disabled' : ''}>${adLeft > 0 ? T('adWait') + ' ' + adLeft : T('adClaim')}</button></div></div>`;
+  if (modal.type === 'pay') return `<div class="modal"><div class="card"><h3>💳 ${T('mockPay')}</h3><b style="font-size:22px">🪙 ${modal.coins} = ${modal.mad} ${T('mad')}</b><p class="sub">${T('mockNote')}</p>
+   <button class="btn" data-a="payok">${T('approve')}</button><button class="btn ghost" style="margin-top:8px" data-a="paycancel">${T('cancelPay')}</button></div></div>`;
+  return '';
+}
+
+// ----- screens -----
+function viewScreen() {
+  const back = `<button class="back" data-a="screen" data-v="">${L() === 'ar' ? '→' : '←'} ${T('back')}</button>`;
+  const g = S.pair.games; const f = { daily: sDaily, xo: sXO, rps: sRPS, c4: sC4, memory: sMem, word: sWord, quiz: sQuiz, draw: sDraw }[screen];
+  return back + (screen === 'daily' ? '' : `<h1 style="font-size:22px">${T('g_' + screen)}</h1>`) + f(g[screen]);
+}
+const myIdx = () => S.pair.idx;
+function scoreLine(s) { return `<div class="score">${esc(S.me.name)} <b>${s.score[myIdx()]}</b> — <b>${s.score[1 - myIdx()]}</b> ${esc(S.partner.name)}</div>`; }
+function endStatus(s) { return s.winner === 'draw' ? T('draw') : s.winner === myIdx() ? T('win') : T('lose'); }
+function sDaily() {
+  const d = S.pair.daily; const q = DAILY_Q[d.q];
+  let h = `<div class="card"><h3>❓ ${T('daily')}</h3><b style="font-size:19px;line-height:1.6">${esc(pick({ ar: q[0], en: q[1], fr: q[2] }))}</b></div>`;
+  if (!d.mine) h += `<div class="card"><textarea id="dans" rows="3" maxlength="200" placeholder="${T('dailyAnswer')}"></textarea><button class="btn" style="margin-top:10px" data-a="dailysend">${T('send')}</button><p class="sub" style="margin:8px 0 0">${T('dailyReveal')}</p></div>`;
+  else if (!d.both) h += `<div class="card"><h3>${T('yourAnswer')}</h3>${esc(d.mine)}<p class="sub" style="margin-top:10px">⏳ ${T('dailyWait')}</p></div>`;
+  else h += `<div class="card"><h3>${T('yourAnswer')}</h3>${esc(d.mine)}</div><div class="card"><h3>${T('theirAnswer')} · ${esc(S.partner.name)}</h3>${esc(d.theirs)}</div><div class="status">🎉 ${T('dailyBoth')}</div>`;
+  return h;
+}
+function turnStatus(s) { return s.winner !== null ? endStatus(s) : s.turn === myIdx() ? '✨ ' + T('yourTurn') : '⏳ ' + T('theirTurn'); }
+function sXO(s) {
+  const cells = s.board.map((v, i) => `<button class="cell ${v === null ? '' : 'p' + v}" data-a="game" data-g="xo" data-i="${i}">${v === null ? '' : v === 0 ? 'X' : 'O'}</button>`).join('');
+  return `${scoreLine(s)}<div class="status">${turnStatus(s)}</div><div class="board" style="grid-template-columns:repeat(3,1fr)">${cells}</div>${s.winner !== null ? `<button class="btn" data-a="game" data-g="xo" data-do="reset">${T('again')}</button>` : ''}`;
+}
+function sC4(s) {
+  const cells = s.board.map((v, i) => `<button class="cell ${v === null ? '' : 'p' + v}" data-a="game" data-g="c4" data-col="${i % 7}"></button>`).join('');
+  return `${scoreLine(s)}<div class="status">${turnStatus(s)}</div><div class="board c4">${cells}</div>${s.winner !== null ? `<button class="btn" data-a="game" data-g="c4" data-do="reset">${T('again')}</button>` : ''}`;
+}
+const RPSE = ['✊', '✋', '✌️'], RPSN = ['rock', 'paper', 'scissors'];
+function sRPS(s) {
+  let h = scoreLine(s);
+  if (s.done) {
+    const me = s.choices[myIdx()], pt = s.choices[1 - myIdx()];
+    h += `<div class="reveal"><div>${RPSE[me]}<small>${T('you')}</small></div><div>${RPSE[pt]}<small>${esc(S.partner.name)}</small></div></div><div class="status" style="font-size:22px">${endStatus(s)}</div><button class="btn" data-a="game" data-g="rps" data-do="next">${T('again')}</button>`;
+  } else if (s.mine === null) h += `<div class="status">${T('pick')}</div><div class="choices">${RPSE.map((e, i) => `<button data-a="game" data-g="rps" data-c="${i}">${e}<small>${T(RPSN[i])}</small></button>`).join('')}</div>`;
+  else if (s.revealIn) h += `<div class="reveal"><div>${RPSE[s.mine]}</div><div><span class="spin">🔄</span></div></div><div class="status">${T('revealing')}</div>`;
+  else h += `<div class="reveal"><div>${RPSE[s.mine]}</div><div>❔</div></div><div class="status">${T('chosenWait')}</div>`;
+  return h;
+}
+function sMem(s) {
+  const cells = s.deck.map((e, i) => `<button class="cell ${e ? 'up' : ''} ${s.matched[i] !== null ? 'p' + s.matched[i] : ''}" data-a="game" data-g="memory" data-i="${i}" style="${s.matched[i] !== null ? 'opacity:.55' : ''}">${e || '❔'}</button>`).join('');
+  const done = s.matched.every((x) => x !== null);
+  return `${scoreLine(s)}<div class="status">${done ? (s.score[0] === s.score[1] ? T('draw') : s.score[myIdx()] > s.score[1 - myIdx()] ? T('win') : T('lose')) : s.turn === myIdx() ? '✨ ' + T('yourTurn') : '⏳ ' + T('theirTurn')}</div><div class="board mem">${cells}</div>${done ? `<button class="btn" data-a="game" data-g="memory" data-do="reset">${T('again')}</button>` : ''}`;
+}
+const ALPHA = { ar: 'ابتثجحخدذرزسشصضطظعغفقكلمنهوي', en: 'abcdefghijklmnopqrstuvwxyz', fr: 'abcdefghijklmnopqrstuvwxyz' };
+function sWord(s) {
+  const me = myIdx(); const hearts = '❤️'.repeat(6 - s.wrong) + '💔'.repeat(s.wrong);
+  if (s.phase === 'set') return s.setter === me ? `<div class="card"><h3>${T('setWord')}</h3><input id="wd" maxlength="14" autocomplete="off" data-nokeep="1"><button class="btn" style="margin-top:10px" data-a="setword">${T('setWordBtn')}</button></div>${scoreLine(s)}` : `<div class="status">⏳ ${T('waitWord')}</div>${scoreLine(s)}`;
+  const word = `<div class="word">${s.letters.map((c) => `<span>${c || ''}</span>`).join('')}</div>`;
+  if (s.phase === 'done') return `${word}<div class="status">${hearts}</div><div class="status" style="font-size:20px">${s.win ? (s.setter === me ? T('lose') : T('win')) : (s.setter === me ? T('win') : T('lose'))}</div><div class="score">${T('wordWas')}: <b>${s.letters.join('')}</b></div>${scoreLine(s)}<button class="btn" data-a="game" data-g="word" data-do="next">${T('again')}</button>`;
+  const guesser = s.setter !== me;
+  const kb = guesser ? `<div class="kb">${[...ALPHA[L()]].map((c) => `<button data-a="game" data-g="word" data-do="guess" data-ch="${c}" ${s.guessed.includes(c) ? 'disabled' : ''}>${c}</button>`).join('')}</div>` : '';
+  return `${word}<div class="status">${hearts}</div>${guesser ? `<div class="status">${T('guessLetter')}</div>${kb}` : `<div class="status">⏳ ${esc(S.partner.name)}…</div><div class="score">${s.guessed.join(' ')}</div>`}${scoreLine(s)}`;
+}
+function sQuiz(s) {
+  const me = myIdx(); const mine = s.ans[me] || {};
+  const q = s.qs.find((x) => !mine[x]);
+  if (q === undefined && !s.both) return `<div class="status">⏳ ${T('quizWait')}</div>`;
+  if (s.both) {
+    let sc = [0, 0];
+    const rows = s.qs.map((id) => {
+      const a = s.ans[me][id], b = s.ans[1 - me][id], Q = QUIZ[id]; const o = pick(Q.o);
+      if (a.guess === b.self) sc[me]++; if (b.guess === a.self) sc[1 - me]++;
+      return `<div class="card"><b>${esc(pick(Q.q))}</b><div class="opt ${a.guess === b.self ? 'good' : 'bad'}">${T('youGuessed')}: ${o[a.guess]}<br>${esc(S.partner.name)}: ${o[b.self]}</div><div class="opt ${b.guess === a.self ? 'good' : 'bad'}">${esc(S.partner.name)} ${T('youGuessed')}: ${o[b.guess]}<br>${T('you')}: ${o[a.self]}</div></div>`;
+    }).join('');
+    return `<div class="card hero"><div><b>${T('quizResult')}</b><small>${esc(S.me.name)} ${sc[me]}/5 · ${esc(S.partner.name)} ${sc[1 - me]}/5</small></div></div>${rows}<button class="btn" data-a="game" data-g="quiz" data-do="restart">${T('again')}</button>`;
+  }
+  const Q = QUIZ[q], o = pick(Q.o); const n = s.qs.indexOf(q) + 1;
+  const step = quiz.self === null;
+  return `<p class="sub">${T('quizIntro')} (${n}/5)</p><div class="card"><b style="font-size:18px">${esc(pick(Q.q))}</b></div><h3 style="color:var(--muted)">${step ? T('mineQ') : T('guessQ')}</h3>
+   ${o.map((t, i) => `<button class="opt ${!step && quiz.self === i ? 'on' : ''}" data-a="quiz" data-q="${q}" data-i="${i}">${t}</button>`).join('')}`;
+}
+function sDraw() {
+  const cols = ['#ff7a8a', '#9b7bff', '#3b2740', '#3cbf8a', '#ffb347', '#4aa8ff'];
+  return `<canvas id="cv" width="640" height="640"></canvas><div class="row"><div class="pal">${cols.map((c) => `<button data-a="color" data-v="${c}" class="${draw.color === c ? 'on' : ''}" style="background:${c}"></button>`).join('')}</div><button class="btn ghost small" data-a="game" data-g="draw" data-do="undo">↩ ${T('undo')}</button><button class="btn ghost small" data-a="game" data-g="draw" data-do="clear">🗑</button></div>`;
+}
+function redrawCanvas() {
+  const cv = $('#cv'); if (!cv) return; const x = cv.getContext('2d'); x.clearRect(0, 0, 640, 640); x.lineCap = 'round'; x.lineJoin = 'round';
+  const all = [...S.pair.games.draw.strokes]; if (draw.cur) all.push(draw.cur);
+  for (const s of all) {
+    x.strokeStyle = s.c; x.lineWidth = s.w * 2; x.beginPath();
+    for (let i = 0; i < s.pts.length; i += 2) { const px = s.pts[i] * 640, py = s.pts[i + 1] * 640; i ? x.lineTo(px, py) : x.moveTo(px, py); }
+    if (s.pts.length === 2) x.lineTo(s.pts[0] * 640 + .1, s.pts[1] * 640); x.stroke();
+  }
+}
+function setupCanvas() {
+  const cv = $('#cv'); redrawCanvas();
+  const pos = (e) => { const r = cv.getBoundingClientRect(); return [Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), Math.max(0, Math.min(1, (e.clientY - r.top) / r.height))]; };
+  cv.onpointerdown = (e) => { cv.setPointerCapture(e.pointerId); const p = pos(e); draw.cur = { c: draw.color, w: draw.w, pts: p }; redrawCanvas(); };
+  cv.onpointermove = (e) => { if (!draw.cur) return; const p = pos(e); if (draw.cur.pts.length < 396) { draw.cur.pts.push(...p); redrawCanvas(); } };
+  const end = () => { if (!draw.cur) return; const s = draw.cur; draw.cur = null; api('/game', { game: 'draw', c: s.c, w: s.w, pts: s.pts.map((v) => +v.toFixed(4)) }); };
+  cv.onpointerup = end; cv.onpointercancel = end;
+}
+
+// ----- actions -----
+const A = {
+  setlang(el) { lang = el.dataset.v; localStorage.lang = lang; render(); },
+  setgender(el) { gender = el.dataset.v; keepName(); render(); },
+  authmode(el) { authMode = el.dataset.v; authErr = authInfo = ''; render(); },
+  async register() {
+    const name = ($('#nm').value || '').trim();
+    await authCall('/register', { name, gender, lang, tz: myTz, email: $('#em').value, password: $('#pw').value });
+  },
+  async dologin() { await authCall('/login', { email: $('#em').value, password: $('#pw').value }); },
+  async resetreq() {
+    const r = await rawPost('/reset/request', { email: $('#em').value }); authErr = '';
+    authInfo = r.stubCode ? STR[lang].resetStub + ': ' + r.stubCode : (r.error ? '' : '✓'); if (r.error) authErr = STR[lang]['e_' + r.error] || r.error; render();
+  },
+  async resetdo() {
+    const r = await rawPost('/reset/confirm', { email: $('#em').value, code: $('#rc').value, password: $('#pw').value });
+    if (r.ok) { authMode = 'login'; authErr = ''; authInfo = STR[lang].resetDone; } else { authInfo = ''; authErr = STR[lang]['e_' + r.error] || r.error; } render();
+  },
+  async logout() { await api('/logout', {}); localStorage.removeItem('token'); token = ''; S = null; if (window.es) { window.es.close(); window.es = null; } lastItem = ''; render(); },
+  copycode() { navigator.clipboard && navigator.clipboard.writeText(S.me.code); toast(T('copied')); },
+  setrel(el) { relation = el.dataset.v; render(); },
+  async request() {
+    const r = await api('/request', { code: $('#pc').value, type: relation });
+    errMsg = r.error ? ({ not_found: T('notFound'), taken: T('taken'), rate: T('rate') }[r.error] || r.error) : ''; render();
+  },
+  cancelreq() { api('/cancel', {}); }, accept() { api('/accept', {}); }, decline() { api('/decline', {}); },
+  tab(el) { tab = el.dataset.v; screen = null; render(); window.scrollTo(0, 0); },
+  screen(el) { screen = el.dataset.v || null; quiz.self = null; render(); window.scrollTo(0, 0); },
+  async tap() { if (navigator.vibrate) navigator.vibrate(40); await api('/send', { kind: 'tap' }); toast(T('thinkingSent')); },
+  async send(el) { const r = await api('/send', { kind: el.dataset.k, key: el.dataset.v }); if (!r.error) toast('✓ ' + T('sentOk')); },
+  gotoshop() { tab = 'shop'; render(); },
+  dailysend() { api('/daily', { text: $('#dans').value }); },
+  game(el) { const d = el.dataset; const b = { game: d.g }; if (d.i !== undefined) b.i = +d.i; if (d.col !== undefined) b.col = +d.col; if (d.c !== undefined) b.c = +d.c; if (d.do) b.do = d.do; if (d.ch) b.ch = d.ch; api('/game', b); },
+  setword() { api('/game', { game: 'word', do: 'set', word: $('#wd').value }); },
+  async quiz(el) {
+    const i = +el.dataset.i;
+    if (quiz.self === null) { quiz.self = i; render(); return; }
+    const self = quiz.self; quiz.self = null; await api('/game', { game: 'quiz', q: +el.dataset.q, self, guess: i });
+  },
+  color(el) { draw.color = el.dataset.v; document.querySelectorAll('.pal button').forEach((b) => b.classList.toggle('on', b.dataset.v === draw.color)); },
+  clearmeet() { api('/meet', { at: null }); },
+  ad(el) { modal = { type: 'ad', kind: el.dataset.v }; adLeft = 5; render(); const t = setInterval(() => { adLeft--; if (adLeft <= 0) clearInterval(t); render(); }, 1000); },
+  async claim() { const k = modal.kind; modal = null; await api('/stub/reward', { kind: k }); toast('✓'); },
+  async pack(el) { const r = await api('/pay/create', { pack: el.dataset.v }); if (r.approveUrl) { localStorage.pendingOrder = r.orderId; location.href = r.approveUrl; return; }
+    if (r.error) return toast('✗ ' + r.error);
+    if (r.orderId) { modal = { type: 'pay', orderId: r.orderId, coins: r.coins, mad: r.mad }; render(); } },
+  async payok() { const id = modal.orderId; modal = null; const r = await api('/pay/confirm', { orderId: id, approve: true }); if (!r.error) toast('🪙 ✓'); },
+  paycancel() { modal = null; render(); },
+  async gift(el) {
+    const r = await api('/send', { kind: 'gift', key: el.dataset.v, free: !!el.dataset.free });
+    if (r.error === 'coins') return toast(T('needCoins'));
+    if (r.error) return toast('✗');
+    toast((STICKERS[el.dataset.v]) + ' ' + T('sentGiftTo') + (r.giftNote === 'badge' ? ' · ' + T('newBadge') : r.giftNote === 'freegift' ? ' · ' + T('freeEarned') : ''));
+  },
+  savename() { api('/profile', { name: $('#myname').value }); },
+  profilelang(el) { lang = el.dataset.v; localStorage.lang = lang; api('/profile', { lang }); },
+  profilegender(el) { api('/profile', { gender: el.dataset.v }); },
+  async unlink() { if (confirm(T('unlinkSure'))) { await api('/unlink', {}); screen = null; tab = 'home'; } },
+};
+async function rawPost(p, body) { try { return await (await fetch('/api' + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json(); } catch (e) { return { error: 'net' }; } }
+async function authCall(p, body) {
+  const r = await rawPost(p, body);
+  if (r.token) { token = r.token; localStorage.token = token; authErr = authInfo = ''; connect(); await refresh(); return; }
+  authErr = STR[lang]['e_' + r.error] || r.error || ''; render();
+}
+function keepName() { window._nm = $('#nm') && $('#nm').value; }
+document.addEventListener('click', (e) => { const el = e.target.closest('[data-a]'); if (el && A[el.dataset.a]) A[el.dataset.a](el); });
+document.addEventListener('change', (e) => { if (e.target.id === 'meet' && e.target.value) api('/meet', { at: e.target.value }); });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+if (token) { connect(); refresh(); } else render();
+// Returning from PayPal: ?pp=return&token=<orderId>. The server captures and verifies before crediting.
+(async () => {
+  const q = new URLSearchParams(location.search); const pp = q.get('pp'); if (!pp) return;
+  history.replaceState(null, '', '/');
+  if (pp === 'return' && token && q.get('token')) { const r = await api('/pay/confirm', { orderId: q.get('token') }); toast(r.error ? '✗ ' + (r.error === 'not_paid' ? T('payFailed') : r.error) : '🪙 ✓'); }
+})();
