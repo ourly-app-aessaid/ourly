@@ -1,5 +1,5 @@
 'use strict';
-// Ourly (placeholder name) - zero-dependency server: static files + JSON API + Server-Sent Events.
+// App (placeholder name) - zero-dependency server: static files + JSON API + Server-Sent Events.
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -301,7 +301,7 @@ async function api(req, res, url) {
     if (byEmail(email)) return json(res, 409, { error: 'email_taken' });
     const u = { id: rid(6), email, pass: hashPw(pw), sessions: [], code: newCode(), name, gender: b.gender === 'f' ? 'f' : 'm',
       lang: SUPPORTED_LANGS.includes(b.lang) ? b.lang : 'ar', tz: clean(b.tz, 60) || 'UTC', coins: 10, owned: [], lastSeen: now(), created: now() };
-    db.users[u.id] = u; const token = newSession(u); save();
+    db.users[u.id] = u; const token = newSession(u); await flush(); // durable before the client gets its token
     return json(res, 200, { token });
   }
   if (p === '/api/login' && req.method === 'POST') {
@@ -309,7 +309,7 @@ async function api(req, res, url) {
     if (limited('login' + clientIp(req) + email, 8, 900000)) return json(res, 429, { error: 'rate' });
     const u = byEmail(email);
     if (!u || !checkPw(String(b.password || ''), u.pass)) return json(res, 401, { error: 'bad_login' });
-    const token = newSession(u); save(); return json(res, 200, { token });
+    const token = newSession(u); await flush(); return json(res, 200, { token });
   }
   // Password reset is a STUB: no email is sent. With RESET_STUB=1 the code is returned in the response (demo only).
   if (p === '/api/reset/request' && req.method === 'POST') {
@@ -365,7 +365,7 @@ async function api(req, res, url) {
     if (t.pairId) return json(res, 409, { error: 'taken' });
     u.outgoing = { to: t.id, type: b.type === 'friends' ? 'friends' : 'couple' };
     t.incoming = { from: u.id, type: u.outgoing.type };
-    save(); ping(t.id); return done();
+    await flush(); ping(t.id); return done();
   }
   if (p === '/api/cancel') { if (u.outgoing) { const t = db.users[u.outgoing.to]; if (t && t.incoming && t.incoming.from === u.id) { t.incoming = null; ping(t.id); } u.outgoing = null; } return done(); }
   if (p === '/api/decline') { if (u.incoming) { const f = db.users[u.incoming.from]; if (f) { f.outgoing = null; ping(f.id); } u.incoming = null; } return done(); }
@@ -375,7 +375,7 @@ async function api(req, res, url) {
     if (!f || f.pairId) return json(res, 409, { error: 'taken' });
     const np = { id: rid(6), users: [f.id, u.id], type: u.incoming.type, created: now(), inbox: [], games: {}, streak: { count: 0, last: null } };
     db.pairs[np.id] = np; f.pairId = u.pairId = np.id; f.outgoing = u.incoming = null; f.incoming = u.outgoing = null;
-    save(); ping(f.id); return done();
+    await flush(); ping(f.id); return done();
   }
   if (!pair && !p.startsWith('/api/pay/')) return json(res, 400, { error: 'no_pair' });
   const pt = pair && partnerOf(pair, u.id);
@@ -463,4 +463,4 @@ const srv = http.createServer(async (req, res) => {
     fs.createReadStream(f).pipe(res);
   } catch (e) { console.error(e); if (!res.headersSent) json(res, 500, { error: 'server' }); }
 });
-ready.then(() => srv.listen(PORT, () => console.log('Ourly prototype on http://localhost:' + PORT + ' (storage: ' + store.kind + ')')), (e) => { console.error('storage init failed:', e.message); process.exit(1); });
+ready.then(() => srv.listen(PORT, () => console.log('Prototype on http://localhost:' + PORT + ' (storage: ' + store.kind + ')')), (e) => { console.error('storage init failed:', e.message); process.exit(1); });
