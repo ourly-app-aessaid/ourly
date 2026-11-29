@@ -54,8 +54,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await call(P, '/daily', { text: 'yo' }); d = (await call(P, '/state')).pair.daily; ok(d.both && d.theirs === 'hi', 'daily revealed to both');
   ok((await call(B, '/send', { kind: 'miss', key: '0' })).ok, 'miss-you sent');
   ok((await call(B, '/send', { kind: 'sticker', key: 'star' })).error === 'locked', 'extra sticker locked');
-  await call(B, '/stub/reward', { kind: 'premium' });
-  ok((await call(B, '/send', { kind: 'sticker', key: 'star' })).ok, 'premium window unlocks extra sticker');
+  ok((await call(B, '/sticker/unlock', { key: 'star' })).error === 'nocredit', 'unlock needs ad credit');
+  await call(B, '/stub/reward', { kind: 'sticker' });
+  await call(B, '/sticker/unlock', { key: 'star' });
+  ok((await call(B, '/send', { kind: 'sticker', key: 'star' })).ok, 'ad credit unlocks ONE sticker');
+  ok((await call(B, '/send', { kind: 'sticker', key: 'fire' })).error === 'locked', 'other stickers stay locked');
   // coins, mock payment, gifts, rewards
   let st = await call(B, '/state'); ok(st.me.coins === 10, 'new user has 10 welcome coins');
   ok((await call(B, '/send', { kind: 'gift', key: 'ring' })).error === 'coins', 'gift refused without coins');
