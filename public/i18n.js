@@ -213,3 +213,11 @@ Object.assign(STR.fr, { inviteWa: 'Inviter via WhatsApp', photos: 'Photos', myPh
 Object.assign(STR.ar, { g_album: 'ألبوم صورنا', albumHint: 'صور مشتركة بينكما فقط', addPhoto: 'إضافة صورة', albumEmpty: 'لا توجد صور بعد', premium: 'الاشتراك المميز', premiumPerks: 'بلا إعلانات + كل الملصقات + عملات هدية', month: 'شهر', year: 'سنة', pushOn: 'تفعيل الإشعارات', pushOff: 'إيقاف الإشعارات', pushNo: 'الإشعارات غير متاحة على هذا الجهاز/المتصفح' });
 Object.assign(STR.en, { g_album: 'Our album', albumHint: 'Photos shared only between you two', addPhoto: 'Add photo', albumEmpty: 'No photos yet', premium: 'Premium', premiumPerks: 'No ads + all stickers + bonus coins', month: 'Month', year: 'Year', pushOn: 'Enable notifications', pushOff: 'Turn off notifications', pushNo: 'Notifications are not available on this device/browser' });
 Object.assign(STR.fr, { g_album: 'Notre album', albumHint: 'Photos partagées rien que vous deux', addPhoto: 'Ajouter une photo', albumEmpty: 'Aucune photo', premium: 'Premium', premiumPerks: 'Sans pub + tous les stickers + pièces bonus', month: 'Mois', year: 'An', pushOn: 'Activer les notifications', pushOff: 'Désactiver les notifications', pushNo: "Notifications indisponibles sur cet appareil/navigateur" });
+
+Object.assign(STR.ar, { giftRecv: 'وصلتك هدية! هل تفتحها؟', open: 'افتحها', later: 'لاحقًا', liveTitle: 'اكتب أو ارسم على شاشة شريكك', liveHint: 'يظهر مباشرة عنده', writeText: 'اكتب النص' });
+Object.assign(STR.en, { giftRecv: 'You received a gift! Open it?', open: 'Open', later: 'Later', liveTitle: "Write or draw on your partner's screen", liveHint: 'Appears live on their phone', writeText: 'Type your text' });
+Object.assign(STR.fr, { giftRecv: 'Tu as reçu un cadeau ! Ouvrir ?', open: 'Ouvrir', later: 'Plus tard', liveTitle: "Écris ou dessine sur l'écran de ton partenaire", liveHint: 'Apparaît en direct sur son téléphone', writeText: 'Saisis le texte' });
+
+Object.assign(STR.ar, { pickAvatar: 'اختر صورتك الرمزية' });
+Object.assign(STR.en, { pickAvatar: 'Pick your avatar' });
+Object.assign(STR.fr, { pickAvatar: 'Choisis ton avatar' });
