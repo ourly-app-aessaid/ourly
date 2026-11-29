@@ -9,7 +9,7 @@ const PORT = process.env.PORT || 3000;
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const PUB = path.join(__dirname, 'public');
 // Behind Render/Cloudflare the socket address is the proxy, so rate limits use the forwarded client address.
-const clientIp = (req) => String(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+const clientIp = (req) => String(req.headers['cf-connecting-ip'] || String(req.headers['x-forwarded-for'] || '').split(',').pop() || req.socket.remoteAddress || '').trim();
 
 // ---------- storage (adapter in store.js; sqlite by default) ----------
 const store = require('./store')(DATA_DIR);
@@ -39,7 +39,8 @@ function touchStreak(u, pair, pt) {
 const today = () => new Date().toISOString().slice(0, 10);
 const dayNum = () => Math.floor(now() / 86400000);
 const sha = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
-const byToken = (t) => { if (!t) return null; const h = sha(t); return Object.values(db.users).find((u) => (u.sessions || []).includes(h)); };
+const SESSION_MS = 90 * 86400000;
+const byToken = (t) => { if (!t) return null; const h = sha(t); const u = Object.values(db.users).find((x) => (x.sessions || []).includes(h)); if (!u) return null; u.sessAt = u.sessAt || {}; if (!u.sessAt[h]) { u.sessAt[h] = now(); save(); } if (now() - u.sessAt[h] > SESSION_MS) { u.sessions = u.sessions.filter((x) => x !== h); delete u.sessAt[h]; save(); return null; } return u; };
 const getNotice = () => (db.ownerId && db.users[db.ownerId] && db.users[db.ownerId].notice) || null;
 const webpush = require('./push');
 const NOTI = {
@@ -79,7 +80,7 @@ const byEmail = (e) => Object.values(db.users).find((u) => u.email === e);
 function hashPw(pw) { const salt = crypto.randomBytes(16); return { salt: salt.toString('hex'), hash: crypto.scryptSync(pw, salt, 64).toString('hex') }; }
 function checkPw(pw, p) { if (!p) return false; const h = crypto.scryptSync(pw, Buffer.from(p.salt, 'hex'), 64); return crypto.timingSafeEqual(h, Buffer.from(p.hash, 'hex')); }
 const EMAIL_RE = /^[^\s@<>]{1,64}@[^\s@<>]{1,200}\.[^\s@<>]{2,}$/;
-function newSession(u) { const t = rid(24); u.sessions = [...(u.sessions || []), sha(t)].slice(-10); return t; }
+function newSession(u) { const t = rid(24); u.sessions = [...(u.sessions || []), sha(t)].slice(-10); u.sessAt = u.sessAt || {}; u.sessAt[sha(t)] = now(); for (const k of Object.keys(u.sessAt)) if (!u.sessions.includes(k)) delete u.sessAt[k]; return t; }
 const byCode = (c) => Object.values(db.users).find((u) => u.code === c);
 function newCode() {
   const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -331,6 +332,9 @@ function body(req) {
   });
 }
 const attempts = new Map();
+const loginFails = new Map();
+const DUMMY_PW = hashPw('dummy-password-for-timing');
+setInterval(() => { const t = now(); for (const [k, v] of attempts) if (!v.some((x) => t - x < 3600000)) attempts.delete(k); for (const [k, v] of loginFails) if (!v.some((x) => t - x < 900000)) loginFails.delete(k); }, 600000).unref();
 function limited(key, max, ms) {
   const t = now(); const arr = (attempts.get(key) || []).filter((x) => t - x < ms);
   if (arr.length >= max) { attempts.set(key, arr); return true; }
@@ -357,8 +361,12 @@ async function api(req, res, url) {
   if (p === '/api/login' && req.method === 'POST') {
     const b = await body(req); const email = clean(b.email, 254).toLowerCase();
     if (limited('login' + clientIp(req) + email, 8, 900000)) return json(res, 429, { error: 'rate' });
+    const fk = 'fail' + email, ft = now(); const fl = (loginFails.get(fk) || []).filter((x) => ft - x < 900000); loginFails.set(fk, fl);
+    if (fl.length >= 10) return json(res, 429, { error: 'rate' }); // lockout: 10 wrong passwords per account per 15 min, from any address
     const u = byEmail(email);
-    if (!u || !checkPw(String(b.password || ''), u.pass)) return json(res, 401, { error: 'bad_login' });
+    if (!u) checkPw('x', DUMMY_PW); // same cost whether or not the account exists
+    if (!u || !checkPw(String(b.password || ''), u.pass)) { fl.push(ft); return json(res, 401, { error: 'bad_login' }); }
+    loginFails.delete(fk);
     if (u.blocked) return json(res, 403, { error: 'blocked' });
     const token = newSession(u); await flush(); return json(res, 200, { token });
   }
@@ -367,7 +375,7 @@ async function api(req, res, url) {
     const b = await body(req); const email = clean(b.email, 254).toLowerCase();
     if (limited('rr' + clientIp(req), 5, 3600000)) return json(res, 429, { error: 'rate' });
     const u = byEmail(email); let stub;
-    if (u) { const code = String(crypto.randomInt(100000, 1000000)); u.reset = { h: sha(code), exp: now() + 900000, tries: 0 }; save(); if (process.env.RESET_STUB === '1') stub = code; else console.log('[reset stub] email sending not implemented for', email); }
+    if (u) { const code = String(crypto.randomInt(100000, 1000000)); u.reset = { h: sha(code), exp: now() + 900000, tries: 0 }; save(); if (process.env.RESET_STUB === '1') stub = code; else console.log('[reset stub] email sending not implemented'); }
     return json(res, 200, { ok: true, stubCode: stub });
   }
   if (p === '/api/reset/confirm' && req.method === 'POST') {
@@ -602,7 +610,15 @@ async function api(req, res, url) {
 // ---------- static ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.png': 'image/png' };
 let ICONS = {}; try { ICONS = JSON.parse(fs.readFileSync(path.join(__dirname, 'icons.json'), 'utf8')); } catch (e) {}
+const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' data: blob:; connect-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+function secHeaders(req, res) {
+  res.setHeader('Content-Security-Policy', CSP); res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer'); res.setHeader('Permissions-Policy', 'microphone=(self), camera=(), geolocation=(), payment=()');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  if ((req.headers['x-forwarded-proto'] || '') === 'https') res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+}
 const srv = http.createServer(async (req, res) => {
+  secHeaders(req, res);
   const url = new URL(req.url, 'http://x');
   try {
     if (url.pathname.startsWith('/api/')) return await api(req, res, url);
