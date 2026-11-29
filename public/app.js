@@ -257,6 +257,13 @@ const LUDO_LANE = [[1, 2, 3, 4, 5].map((c) => [7, c]), [13, 12, 11, 10, 9].map((
 function ludoXY(p, t, pos) { return pos < 0 ? LUDO_BASE[p][t] : pos <= 50 ? LUDO_TRACK[(LUDO_START[p] + pos) % 52] : LUDO_LANE[p][pos - 51]; }
 const PIPS = [[], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]];
 const die = (n, big) => `<span class="die${big ? ' big' : ''}">${Array.from({ length: 9 }, (_, i) => `<i${PIPS[n].includes(i) ? ' class="on"' : ''}></i>`).join('')}</span>`;
+const LU = { shown: null, target: null, timer: null, mover: null };
+function luStep() { // move one token one square toward its new place, then redraw (square by square animation)
+  const sh = LU.shown, tg = LU.target; let moved = false;
+  if (sh && tg) for (let p = 0; p < 2 && !moved; p++) for (let t = 0; t < 4 && !moved; t++) if (sh[p][t] < tg[p][t]) { sh[p][t] = sh[p][t] < 0 ? 0 : sh[p][t] + 1; LU.mover = { p, t }; moved = true; }
+  if (!moved) { clearInterval(LU.timer); LU.timer = null; LU.mover = null; if (tg) LU.shown = JSON.parse(JSON.stringify(tg)); }
+  if (screen === 'ludo') render();
+}
 function sLudo(s) {
   const me = myIdx(), cells = {};
   const fig = (p) => ((p === me ? S.me.gender : S.partner.gender) === 'f' ? '🦌' : '🦁');
@@ -268,15 +275,19 @@ function sLudo(s) {
   for (let i = 1; i <= 5; i++) { put(i, 7, 'll sg'); put(14 - i, 7, 'll sb'); }
   LUDO_BASE.forEach((l, p) => l.forEach(([r, c]) => put(r, c, 'lb b' + p)));
   put(7, 7, 'lc');
+  if (!LU.shown || s.tok.some((row, p) => row.some((v, t) => v - LU.shown[p][t] > 6))) { clearInterval(LU.timer); LU.timer = null; LU.shown = JSON.parse(JSON.stringify(s.tok)); }
+  LU.target = s.tok;
+  if (!LU.timer && s.tok.some((row, p) => row.some((v, t) => v > LU.shown[p][t]))) LU.timer = setInterval(luStep, 170);
+  if (!LU.timer && JSON.stringify(LU.shown) !== JSON.stringify(s.tok)) LU.shown = JSON.parse(JSON.stringify(s.tok));
   const toks = {};
-  [0, 1].forEach((p) => s.tok[p].forEach((pos, t) => { if (pos === 56) return; const [r, c] = ludoXY(p, t, pos); (toks[r + ',' + c] = toks[r + ',' + c] || []).push({ p, t, can: p === me && s.legal.includes(t) }); }));
+  [0, 1].forEach((p) => LU.shown[p].forEach((pos, t) => { if (pos === 56) return; const [r, c] = ludoXY(p, t, pos); (toks[r + ',' + c] = toks[r + ',' + c] || []).push({ p, t, can: p === me && !LU.timer && s.legal.includes(t), hop: !!(LU.timer && LU.mover && LU.mover.p === p && LU.mover.t === t) }); }));
   let g = '';
   for (let r = 0; r < 15; r++) for (let c = 0; c < 15; c++) {
     const k = r + ',' + c, tk = toks[k] || [];
-    const inner = tk.map((x) => x.can ? `<button class="tk p${x.p} can" data-a="game" data-g="ludo" data-do="move" data-t="${x.t}">${fig(x.p)}</button>` : `<i class="tk p${x.p}">${fig(x.p)}</i>`).join('');
+    const inner = tk.map((x) => x.can ? `<button class="tk p${x.p} can" data-a="game" data-g="ludo" data-do="move" data-t="${x.t}">${fig(x.p)}</button>` : `<i class="tk p${x.p}${x.hop ? ' hop' : ''}">${fig(x.p)}</i>`).join('');
     g += `<div class="lcell ${cells[k] || ''}${tk.length > 1 ? ' multi' : ''}">${inner}</div>`;
   }
-  const home = (p) => s.tok[p].filter((q) => q === 56).length;
+  const home = (p) => LU.shown[p].filter((q) => q === 56).length;
   const mine = s.turn === me;
   let msg;
   if (s.winner !== null) msg = endStatus(s);
@@ -584,4 +595,4 @@ function liveRecv(d) {
   if (!LV.el) liveOpen(true, d.from); else if (LV.el.querySelector('#lvt')) LV.el.querySelector('#lvt').textContent = '✍️ ' + d.from;
   liveApply(d.ops); if (navigator.vibrate && d.ops.some((o) => o.t === 't')) navigator.vibrate(40);
   if (LV.auto) { clearTimeout(LV.idle); LV.idle = setTimeout(() => { if (LV.auto) liveClose(); }, 45000); }
-      }
+                                                                              }
