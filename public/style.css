@@ -178,3 +178,5 @@ h1{margin:0;text-align:center}.sub{color:var(--muted);text-align:center;margin:0
 .mlist{flex-basis:100%;max-height:180px;overflow:auto;display:flex;flex-direction:column;gap:3px}
 .mlist button{width:auto;height:auto;padding:6px 8px;text-align:start;font-size:12px}.mlist button.on{background:#ffd54f;color:#222}
 .lfull .mbar{margin:4px 8px;width:auto}
+
+.mbar button.sk{font-size:12px;font-weight:700;width:40px}
