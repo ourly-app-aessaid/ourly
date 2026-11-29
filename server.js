@@ -398,6 +398,18 @@ async function api(req, res, url) {
     if (u.blocked) return json(res, 403, { error: 'blocked' });
     const token = newSession(u); await flush(); return json(res, 200, { token });
   }
+  if (p === '/api/account/delete' && req.method === 'POST') { // Play policy: in-app and web account deletion. Needs email + password. Removes the account and its pair data; payment records are kept.
+    const b = await body(req); const email = clean(b.email, 254).toLowerCase();
+    if (limited('delacc' + clientIp(req), 10, 900000)) return json(res, 429, { error: 'rate' });
+    const t = byEmail(email);
+    if (!t) checkPw('x', DUMMY_PW);
+    if (!t || !checkPw(String(b.password || ''), t.pass)) return json(res, 401, { error: 'bad_login' });
+    if (isOwner(t)) return json(res, 403, { error: 'owner' });
+    const pr = t.pairId && db.pairs[t.pairId];
+    if (pr) { pr.users.forEach((x) => { const o = db.users[x]; if (x !== t.id && o) { o.pairId = null; o.code = newCode(); ping(x); } }); delete db.pairs[pr.id]; }
+    for (const o of Object.values(db.users)) { if (o.incoming && o.incoming.from === t.id) o.incoming = null; if (o.outgoing && o.outgoing.to === t.id) o.outgoing = null; }
+    delete db.users[t.id]; await flush(); return json(res, 200, { ok: true });
+  }
   // Password reset is a STUB: no email is sent. With RESET_STUB=1 the code is returned in the response (demo only).
   if (p === '/api/reset/request' && req.method === 'POST') {
     const b = await body(req); const email = clean(b.email, 254).toLowerCase();
@@ -672,7 +684,7 @@ const srv = http.createServer(async (req, res) => {
     if (url.pathname === '/ar-cheriki.apk') { if (!APK) { res.writeHead(404); return res.end(); } res.writeHead(200, { 'Content-Type': 'application/vnd.android.package-archive', 'Content-Disposition': 'attachment; filename="AR-Cheriki.apk"', 'Content-Length': APK.length, 'Cache-Control': 'no-cache' }); return res.end(APK); }
     if (url.pathname === '/' && url.search) { res.writeHead(302, { Location: '/app' + url.search }); return res.end(); } // old invite / payment-return links
     const ik = url.pathname.slice(1); if (ICONS[ik]) { res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=3600' }); return res.end(Buffer.from(ICONS[ik], 'base64')); }
-    let f = path.normalize(path.join(PUB, url.pathname === '/' || url.pathname === '/download' ? 'landing.html' : url.pathname === '/app' ? 'index.html' : url.pathname === '/admin' ? 'admin.html' : url.pathname));
+    let f = path.normalize(path.join(PUB, url.pathname === '/' || url.pathname === '/download' ? 'landing.html' : url.pathname === '/privacy' ? 'privacy.html' : url.pathname === '/delete-account' ? 'delete-account.html' : url.pathname === '/app' ? 'index.html' : url.pathname === '/admin' ? 'admin.html' : url.pathname));
     if (!f.startsWith(PUB) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) f = path.join(PUB, 'index.html');
     res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
     fs.createReadStream(f).pipe(res);
