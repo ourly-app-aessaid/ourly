@@ -109,3 +109,4 @@ h1{margin:0;text-align:center}.sub{color:var(--muted);text-align:center;margin:0
 .tk.can{background-clip:padding-box}
 .lcell.multi .tk{width:46%;font-size:9px;border-width:1px}
 .lhome .tk{display:inline-grid;width:22px;height:22px;font-size:14px;vertical-align:middle}
+.tg{display:flex;gap:10px;align-items:center;font-weight:700}.tg input{width:22px;height:22px;accent-color:var(--accent)}
