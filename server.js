@@ -43,6 +43,7 @@ const SESSION_MS = Infinity; // signed in until the user logs out (or resets the
 const byToken = (t) => { if (!t) return null; const h = sha(t); const u = Object.values(db.users).find((x) => (x.sessions || []).includes(h)); if (!u) return null; u.sessAt = u.sessAt || {}; if (!u.sessAt[h]) { u.sessAt[h] = now(); save(); } if (now() - u.sessAt[h] > SESSION_MS) { u.sessions = u.sessions.filter((x) => x !== h); delete u.sessAt[h]; save(); return null; } return u; };
 const getNotice = () => (db.ownerId && db.users[db.ownerId] && db.users[db.ownerId].notice) || null;
 const webpush = require('./push');
+const fcm = require('./fcm');
 const NOTI = {
   msg: { ar: (n) => `${n} أرسل لك شيئًا 💌`, en: (n) => `${n} sent you something 💌`, fr: (n) => `${n} t'a envoyé quelque chose 💌` },
   daily: { ar: (n) => `${n} أجاب على سؤال اليوم ❓`, en: (n) => `${n} answered today's question ❓`, fr: (n) => `${n} a répondu à la question du jour ❓` },
@@ -55,12 +56,16 @@ const NOTI = {
   acc: { ar: (n) => `${n} قبل طلبك 🎉`, en: (n) => `${n} accepted your request 🎉`, fr: (n) => `${n} a accepté ta demande 🎉` },
 };
 function notifyUser(uid, kind, fromName) { // best effort, only when the user has no open app; text carries no message content
-  const t = db.users[uid]; if (!t || !(t.push || []).length || online(uid)) return;
+  const t = db.users[uid]; if (!t || online(uid)) return;
   const L2 = SUPPORTED_LANGS.includes(t.lang) ? t.lang : 'ar';
   const payload = { title: 'AR Cheriki', body: NOTI[kind][L2](fromName || ''), tag: kind };
-  Promise.all(t.push.map((s) => webpush.send(s, payload).then((r) => [s, r]))).then((rs) => {
+  if ((t.push || []).length) Promise.all(t.push.map((s) => webpush.send(s, payload).then((r) => [s, r]))).then((rs) => {
     const gone = rs.filter((x) => x[1] === 'gone').map((x) => x[0]);
     if (gone.length) { t.push = t.push.filter((s) => !gone.includes(s)); save(); }
+  }).catch(() => {});
+  if (fcm.enabled() && (t.fcm || []).length) Promise.all(t.fcm.map((k) => fcm.send(k, payload).then((r) => [k, r]))).then((rs) => {
+    const gone = rs.filter((x) => x[1] === 'gone').map((x) => x[0]);
+    if (gone.length) { t.fcm = t.fcm.filter((k) => !gone.includes(k)); save(); }
   }).catch(() => {});
 }
 function sseTo(uid, ev, payload) { for (const r of (streams.get(uid) || [])) { try { r.write('event: ' + ev + '\ndata: ' + JSON.stringify(payload) + '\n\n'); } catch (e) {} } }
@@ -585,6 +590,10 @@ async function api(req, res, url) {
     return done();
   }
   if (p === '/api/openpref') { u.shareOpen = !!b.on; return done(); }
+  if (p === '/api/fcm/register') { // native Android: store this device's FCM token (max 5 per user)
+    const k = String(b.token || ''); if (!/^[\w:\-.]{50,400}$/.test(k)) return json(res, 400, { error: 'token' });
+    u.fcm = (u.fcm || []).filter((x) => x !== k); u.fcm.push(k); if (u.fcm.length > 5) u.fcm.shift(); return done();
+  }
   if (p === '/api/push/off') { u.push = []; return done(); }
   if (p === '/api/profile') {
     if (b.name) u.name = clean(b.name, 24) || u.name;
