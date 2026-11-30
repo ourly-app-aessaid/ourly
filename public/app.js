@@ -118,6 +118,7 @@ function itemText(m) {
   const c = ctxFor(!m.mine);
   if (m.kind === 'miss') return MISS[L()][m.key](c);
   if (m.kind === 'dua') { const d = DUAS[m.key]; return d.ar(c); }
+  if (m.kind === 'priv') { const f = (PRIV[L()] || PRIV.en)[m.key[0]]; return f && f[+m.key.slice(1)] ? f[+m.key.slice(1)](c) : '💌'; }
   if (m.kind === 'tap') return '💗 ' + (m.mine ? T('thinkingSent') : S.partner.name + ' ' + T('thinkingGot'));
   if (m.kind === 'gift') return (STICKERS[m.key] || '🎁') + ' ' + (GIFT_NAMES[L()][m.key] || '') + (m.mine ? '' : ' · ' + S.partner.name);
   return STICKERS[m.key] || '❤️';
@@ -229,6 +230,7 @@ function viewHome() {
   ${last ? `<div class="card ${window.pulseHome ? 'pulse' : ''}"><h3>${T('lastMsg')} · ${ago(last.ts)}</h3><div class="${last.kind === 'sticker' || last.kind === 'gift' ? 'big-emoji' : ''}" style="line-height:1.7">${esc(itemText(last))}</div></div>` : ''}
   <button class="card" style="text-align:start" data-a="screen" data-v="daily"><h3>❓ ${T('daily')}</h3><b>${esc(pick({ ar: DAILY_Q[dq.q][0], en: DAILY_Q[dq.q][1], fr: DAILY_Q[dq.q][2] }))}</b><div class="sub" style="text-align:start;margin-top:4px">${dq.both ? '✅ ' + T('dailyBoth') + ' · 🪙 ' + T('dailyReward') : dq.mine ? '⏳ ' + T('dailyWait') : dq.answered ? '💬 ' + esc(P.name) + ' ✓' : ''}</div></button>
   ${countdown()}
+  ${S.me.priv ? `<div class="card"><h3>🔒 ${T('privHome')}</h3><div class="sub" style="margin-bottom:8px">${T('privHint')}</div><div class="choices"><button data-a="screen" data-v="angry" style="font-size:30px">😤<small>${T('g_angry')}</small></button><button data-a="screen" data-v="reproach" style="font-size:30px">💬<small>${T('g_reproach')}</small></button></div></div>` : ''}
   <button class="card" style="text-align:start" data-a="live"><h3>✍️ ${T('liveTitle')}</h3><div class="sub">${T('liveHint')}</div></button>`;
 }
 function viewExpress() {
@@ -304,7 +306,7 @@ function viewModal() {
 // ----- screens -----
 function viewScreen() {
   const back = `<button class="back" data-a="screen" data-v="">${L() === 'ar' ? '→' : '←'} ${T('back')}</button>`;
-  const g = S.pair.games; const f = { daily: sDaily, xo: sXO, rps: sRPS, c4: sC4, memory: sMem, word: sWord, quiz: sQuiz, draw: sDraw, ludo: sLudo, wyr: sWYR, mlk: sMLK, td: sTD, guess: sGuess }[screen];
+  const g = S.pair.games; const f = { daily: sDaily, xo: sXO, rps: sRPS, c4: sC4, memory: sMem, word: sWord, quiz: sQuiz, draw: sDraw, ludo: sLudo, angry: sAngry, reproach: sReproach, wyr: sWYR, mlk: sMLK, td: sTD, guess: sGuess }[screen];
   return back + (screen === 'daily' ? '' : musicBar()) + (screen === 'daily' ? '' : `<h1 style="font-size:22px">${T('g_' + screen)}</h1>`) + f(g[screen]);
 }
 const myIdx = () => S.pair.idx;
@@ -392,6 +394,22 @@ function sLudo(s) {
   const mini = (p, nm, av, on, side) => `<div class="lside ${side}${on ? ' on' : ''}"><div class="lrow">${side === 'me' ? `<span class="lav c${p}">${av}</span>${dieFor(p)}` : `${dieFor(p)}<span class="lav c${p}">${av}</span>`}</div><div class="lnm">${nm} <small>${fig(p)} ${home(p)}/4</small></div></div>`;
   const setp = window.luSet ? `<div class="lsetp">${['ar', 'en', 'fr'].map((c) => `<button class="${L() === c ? 'on' : ''}" data-a="profilelang" data-v="${c}">${{ ar: 'العربية', en: 'English', fr: 'Français' }[c]}</button>`).join('')}${s.winner === null ? '' : ''}<button data-a="sfxtoggle">${SFX.muted ? '🔇' : '🔊'} ${{ ar: 'الصوت', en: 'Sound', fr: 'Son' }[L()]}</button><button data-a="game" data-g="ludo" data-do="reset">${T('again')}</button></div>` : '';
   return `<div class="lscreen"><div class="ltop"><div class="lbtns"><button class="lib" data-a="screen" data-v="">🚪</button><button class="lib" data-a="lset">⚙️</button></div>${mini(1 - me, esc(S.partner.name), avHtml(S.partner.avatar, S.partner.gender), s.winner === null && !mine, 'opp')}</div>${setp}<div class="lmid">${scoreLine(s)}</div>${musicBar()}<div class="lboard">${g}</div><div class="status">${msg}</div><div class="lnote">${note}</div><div class="lbot">${mini(me, esc(S.me.name), avHtml(S.me.avatar, S.me.gender), s.winner === null && mine, 'me')}${s.winner !== null ? `<button class="btn lagain" data-a="game" data-g="ludo" data-do="reset">${T('again')}</button>` : ''}</div></div>`;
+}
+
+// ----- private couple sections -----
+function privList(k) { const c = ctxFor(false); return (PRIV[L()] || PRIV.en)[k].map((f, i) => `<button class="msg" data-a="send" data-k="priv" data-v="${k}${i}">${esc(f(c))}</button>`).join(''); }
+function sAngry() {
+  if (!S.me.priv) return '';
+  const n = PRIV.en.a.length;
+  return `<div class="card"><h3>🌬️ ${T('calm')}</h3><div class="breathe"></div><div class="status">${T('calmBody')}</div></div>
+  <button class="btn big" data-a="peace">${T('peaceBtn')}</button>
+  <div class="card"><h3>🧸 ${T('apoCards')}</h3>${privList('a')}</div>
+  <div class="card"><h3>🎟️ ${T('coupons')}</h3>${privList('c')}</div>
+  <button class="btn" data-a="screen" data-v="wyr">${T('playFun')}</button>`;
+}
+function sReproach() {
+  if (!S.me.priv) return '';
+  return `<div class="card"><h3>💬 ${T('reproachSend')}</h3>${privList('r')}</div><div class="card"><h3>🌷 ${T('reproachReply')}</h3>${privList('p')}</div>`;
 }
 
 // ----- funny games -----
@@ -545,6 +563,7 @@ const A = {
   },
   gotoshop() { tab = 'shop'; screen = null; navPush(); render(); },
   dailysend() { api('/daily', { text: $('#dans').value }); },
+  async peace() { const r = await api('/send', { kind: 'priv', key: 'a' + Math.floor(Math.random() * PRIV.en.a.length) }); if (!r.error) toast('🕊️ ' + T('privSent')); },
   gsel(el) { GS.sel = +el.dataset.v; render(); },
   gsend() { const n = GS.sel; if (!n) return; GS.sel = 0; const g = S.pair.games.guess; api('/game', { game: 'guess', do: g.phase === 'set' ? 'set' : 'guess', n }); },
   ludodie(el) { LU.sel = +el.dataset.v; render(); },
@@ -742,4 +761,4 @@ function liveRecv(d) {
   if (!LV.el) liveOpen(true, d.from); else if (LV.el.querySelector('#lvt')) LV.el.querySelector('#lvt').textContent = '✍️ ' + d.from;
   liveApply(d.ops); if (navigator.vibrate && d.ops.some((o) => o.t === 't')) navigator.vibrate(40);
   if (LV.auto) { clearTimeout(LV.idle); LV.idle = setTimeout(() => { if (LV.auto) liveClose(); }, 45000); }
-  }
+    }
