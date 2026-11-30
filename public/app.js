@@ -239,7 +239,7 @@ function viewExpress() {
   const st = allSt.map((id) => `<button class="st ${canUse(id) ? '' : 'lock'}" data-a="${canUse(id) ? 'send' : 'stlock'}" data-k="sticker" data-v="${id}">${STICKERS[id]}</button>`).join('');
   return `<div class="card"><h3>💕 ${T('miss')}</h3>${miss}</div><div class="card"><h3>🤲 ${T('duas')}</h3>${duas}</div><div class="card"><h3>🌹 ${T('stickers')}</h3><div class="stickers">${st}</div><p class="sub" style="margin:8px 0 0;font-size:12px">${T('extraStickers')}</p></div>`;
 }
-const GAMES = [['xo', '❌⭕'], ['rps', '✊'], ['c4', '🔴'], ['memory', '🃏'], ['word', '🔤'], ['quiz', '💭'], ['draw', '🎨'], ['ludo', '🎲']];
+const GAMES = [['xo', '❌⭕'], ['rps', '✊'], ['c4', '🔴'], ['memory', '🃏'], ['word', '🔤'], ['quiz', '💭'], ['draw', '🎨'], ['ludo', '🎲'], ['wyr', '🤔'], ['mlk', '🙋'], ['td', '😈'], ['guess', '🔢']];
 function viewGames() {
   return `<div class="gcards">${GAMES.map(([k, i]) => `<button class="gc" data-a="screen" data-v="${k}"><i>${i}</i><b>${T('g_' + k)}</b><small>${T('d_' + k)}</small></button>`).join('')}</div>`;
 }
@@ -304,7 +304,7 @@ function viewModal() {
 // ----- screens -----
 function viewScreen() {
   const back = `<button class="back" data-a="screen" data-v="">${L() === 'ar' ? '→' : '←'} ${T('back')}</button>`;
-  const g = S.pair.games; const f = { daily: sDaily, xo: sXO, rps: sRPS, c4: sC4, memory: sMem, word: sWord, quiz: sQuiz, draw: sDraw, ludo: sLudo }[screen];
+  const g = S.pair.games; const f = { daily: sDaily, xo: sXO, rps: sRPS, c4: sC4, memory: sMem, word: sWord, quiz: sQuiz, draw: sDraw, ludo: sLudo, wyr: sWYR, mlk: sMLK, td: sTD, guess: sGuess }[screen];
   return back + (screen === 'daily' ? '' : musicBar()) + (screen === 'daily' ? '' : `<h1 style="font-size:22px">${T('g_' + screen)}</h1>`) + f(g[screen]);
 }
 const myIdx = () => S.pair.idx;
@@ -392,6 +392,42 @@ function sLudo(s) {
   const mini = (p, nm, av, on, side) => `<div class="lside ${side}${on ? ' on' : ''}"><div class="lrow">${side === 'me' ? `<span class="lav c${p}">${av}</span>${dieFor(p)}` : `${dieFor(p)}<span class="lav c${p}">${av}</span>`}</div><div class="lnm">${nm} <small>${fig(p)} ${home(p)}/4</small></div></div>`;
   const setp = window.luSet ? `<div class="lsetp">${['ar', 'en', 'fr'].map((c) => `<button class="${L() === c ? 'on' : ''}" data-a="profilelang" data-v="${c}">${{ ar: 'العربية', en: 'English', fr: 'Français' }[c]}</button>`).join('')}${s.winner === null ? '' : ''}<button data-a="sfxtoggle">${SFX.muted ? '🔇' : '🔊'} ${{ ar: 'الصوت', en: 'Sound', fr: 'Son' }[L()]}</button><button data-a="game" data-g="ludo" data-do="reset">${T('again')}</button></div>` : '';
   return `<div class="lscreen"><div class="ltop"><div class="lbtns"><button class="lib" data-a="screen" data-v="">🚪</button><button class="lib" data-a="lset">⚙️</button></div>${mini(1 - me, esc(S.partner.name), avHtml(S.partner.avatar, S.partner.gender), s.winner === null && !mine, 'opp')}</div>${setp}<div class="lmid">${scoreLine(s)}</div>${musicBar()}<div class="lboard">${g}</div><div class="status">${msg}</div><div class="lnote">${note}</div><div class="lbot">${mini(me, esc(S.me.name), avHtml(S.me.avatar, S.me.gender), s.winner === null && mine, 'me')}${s.winner !== null ? `<button class="btn lagain" data-a="game" data-g="ludo" data-do="reset">${T('again')}</button>` : ''}</div></div>`;
+}
+
+// ----- funny games -----
+const GS = { sel: 0 };
+const gq = (k) => (GQ[L()] || GQ.en)[k];
+function sPick2(s, g, opts, qHtml) {
+  const mi = myIdx(); let h = `<div class="score">${T('matches')}: <b>${s.same}</b> / ${s.n - (s.done ? 0 : 1)}</div><div class="status" style="font-size:20px;margin:10px 0">${qHtml}</div>`;
+  if (s.done) {
+    const same = s.ans[0] === s.ans[1];
+    h += `<div class="reveal rtxt"><div>${opts[s.ans[mi]]}<small>${T('you')}</small></div><div>${opts[s.ans[1 - mi]]}<small>${esc(S.partner.name)}</small></div></div><div class="status" style="font-size:22px">${same ? '🎉 ' + T('same') : T('diff')}</div><button class="btn" data-a="game" data-g="${g}" data-do="next">${T('nextq')}</button>`;
+  } else if (s.mine === null) h += `<div class="choices wyrc">${opts.map((o, i) => `<button data-a="game" data-g="${g}" data-c="${i}">${o}</button>`).join('')}</div>`;
+  else h += `<div class="reveal rtxt"><div>${opts[s.mine]}</div><div>❔</div></div><div class="status">${T('waitPartner')}</div>`;
+  return h;
+}
+function sWYR(s) { const q = gq('wyr')[s.q]; return sPick2(s, 'wyr', [q[0], q[1]], '🤔'); }
+function sMLK(s) {
+  const mi = myIdx(), names = [0, 1].map((i) => (i === mi ? S.me.name : S.partner.name));
+  const nm = (i) => esc(names[i]);
+  const res = sPick2(s, 'mlk', [nm(0), nm(1)], '🙋 ' + T('whoQ') + '<br>' + gq('mlk')[s.q][0]);
+  return res;
+}
+function sTD(s) {
+  const mi = myIdx(), mine = s.turn === mi; let h = `<div class="score">${T('tdDoneN')}: <b>${s.n}</b></div><div class="status">${mine ? '' : '⏳ ' + T('tdWait')}</div>`;
+  if (s.kind === null) h += mine ? `<div class="status">${T('tdPick')}</div><div class="choices"><button data-a="game" data-g="td" data-do="pick" data-k="truth">😇<small>${T('truth')}</small></button><button data-a="game" data-g="td" data-do="pick" data-k="dare">😈<small>${T('dare')}</small></button></div>` : '';
+  else h += `<div class="reveal"><div>${s.kind === 'truth' ? '😇' : '😈'}<small>${T(s.kind)}</small></div></div><div class="status" style="font-size:20px">${gq(s.kind)[s.q]}</div>` + (mine ? `<div class="choices"><button data-a="game" data-g="td" data-do="done">${T('tdDone')}</button><button data-a="game" data-g="td" data-do="skip">${T('tdSkip')}</button></div>` : '');
+  return h;
+}
+function sGuess(s) {
+  const mi = myIdx(), setter = s.setter === mi; let h = scoreLine(s);
+  const grid = () => `<div class="ngrid">${Array.from({ length: 50 }, (_, i) => i + 1).map((n) => `<button class="${GS.sel === n ? 'on' : ''}${s.guesses.includes(n) ? ' used' : ''}" data-a="gsel" data-v="${n}">${n}</button>`).join('')}</div><button class="btn" ${GS.sel ? '' : 'disabled'} data-a="gsend">${T('gSend')}${GS.sel ? ' (' + GS.sel + ')' : ''}</button>`;
+  const last = s.guesses[s.guesses.length - 1];
+  const hint = s.found ? '<div class="status" style="font-size:22px">' + T('gOk') + ' ' + s.secret + '</div>' : s.hint ? `<div class="status" style="font-size:20px">${last}: ${s.hint === 'up' ? T('gUp') : T('gDown')}</div>` : '';
+  if (s.phase === 'set') h += setter ? `<div class="status">${T('gSet')}</div>` + grid() : `<div class="status">${T('gSetWait')}</div>`;
+  else if (s.phase === 'play') h += (setter ? `<div class="status">${T('gHidden')} <b>${s.secret}</b></div><div class="status">${T('gWaitG')}</div>` : `<div class="status">${T('gGuess')}</div>`) + hint + `<div class="lnote">${T('gTries')}: ${s.guesses.length}${s.guesses.length ? ' - ' + s.guesses.join(', ') : ''}</div>` + (setter ? '' : grid());
+  else h += hint + `<div class="lnote">${T('gTries')}: ${s.guesses.length}</div><button class="btn" data-a="game" data-g="guess" data-do="reset">${T('gAgain')}</button>`;
+  return h;
 }
 
 const RPSE = ['✊', '✋', '✌️'], RPSN = ['rock', 'paper', 'scissors'];
@@ -509,8 +545,10 @@ const A = {
   },
   gotoshop() { tab = 'shop'; screen = null; navPush(); render(); },
   dailysend() { api('/daily', { text: $('#dans').value }); },
+  gsel(el) { GS.sel = +el.dataset.v; render(); },
+  gsend() { const n = GS.sel; if (!n) return; GS.sel = 0; const g = S.pair.games.guess; api('/game', { game: 'guess', do: g.phase === 'set' ? 'set' : 'guess', n }); },
   ludodie(el) { LU.sel = +el.dataset.v; render(); },
-  game(el) { const d = el.dataset; const b = { game: d.g }; if (d.i !== undefined) b.i = +d.i; if (d.col !== undefined) b.col = +d.col; if (d.c !== undefined) b.c = +d.c; if (d.do) b.do = d.do; if (d.ch) b.ch = d.ch; if (d.t !== undefined) b.t = +d.t; api('/game', b); },
+  game(el) { const d = el.dataset; const b = { game: d.g }; if (d.i !== undefined) b.i = +d.i; if (d.col !== undefined) b.col = +d.col; if (d.c !== undefined) b.c = +d.c; if (d.do) b.do = d.do; if (d.ch) b.ch = d.ch; if (d.t !== undefined) b.t = +d.t; if (d.k) b.k = d.k; api('/game', b); },
   setword() { api('/game', { game: 'word', do: 'set', word: $('#wd').value }); },
   async quiz(el) {
     const i = +el.dataset.i;
@@ -704,4 +742,4 @@ function liveRecv(d) {
   if (!LV.el) liveOpen(true, d.from); else if (LV.el.querySelector('#lvt')) LV.el.querySelector('#lvt').textContent = '✍️ ' + d.from;
   liveApply(d.ops); if (navigator.vibrate && d.ops.some((o) => o.t === 't')) navigator.vibrate(40);
   if (LV.auto) { clearTimeout(LV.idle); LV.idle = setTimeout(() => { if (LV.auto) liveClose(); }, 45000); }
-}
+  }
