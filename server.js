@@ -381,10 +381,13 @@ const PLANS = { month: { days: 30, mad: 30, coins: 30 }, year: { days: 365, mad:
 
 // ---------- music: on by default for the owner and the owner's partner; the owner can grant or revoke per user ----------
 function musicOn(u) { if (!u) return false; if (typeof u.musicOv === 'boolean') return u.musicOv; if (isOwner(u)) return true; const pr = u.pairId && db.pairs[u.pairId]; const pt = pr && partnerOf(pr, u.id); return !!(pt && isOwner(pt)); }
+// ---------- private couple sections (angry / reproach): same grant rule as music, own override flag ----------
+function privOn(u) { if (!u) return false; if (typeof u.privOv === 'boolean') return u.privOv; if (isOwner(u)) return true; const pr = u.pairId && db.pairs[u.pairId]; const pt = pr && partnerOf(pr, u.id); return !!(pt && isOwner(pt)); }
+const PRIV_N = { a: 8, c: 6, r: 12, p: 6 };
 // ---------- state view ----------
 function meView(u) {
   return { notice: getNotice(), isOwner: isOwner(u), avatar: u.avatar || (isOwner(u) ? NINJA : ''), avatars: isOwner(u) ? AVATARS : AVATARS.filter((v) => v !== NINJA), id: u.id, email: u.email, name: u.name, gender: u.gender, lang: u.lang, tz: u.tz, code: u.code, coins: u.coins, gifts: u.gifts || 0, paidGifts: u.paidGifts || 0, freeGifts: u.freeGifts || 0, owned: [],
-    premiumUntil: u.premiumUntil || 0, subUntil: u.subUntil || 0, pushOn: (u.push || []).length > 0, shareOpen: u.shareOpen !== false, stickers: u.stickers || [], stickerCredits: u.stickerCredits || 0, paired: !!u.pairId, music: musicOn(u) };
+    premiumUntil: u.premiumUntil || 0, subUntil: u.subUntil || 0, pushOn: (u.push || []).length > 0, shareOpen: u.shareOpen !== false, stickers: u.stickers || [], stickerCredits: u.stickerCredits || 0, paired: !!u.pairId, music: musicOn(u), priv: privOn(u) };
 }
 function stateFor(u) {
   const out = { notice: getNotice(), now: now(), me: meView(u), incoming: null, outgoing: null, pair: null, partner: null };
@@ -512,7 +515,7 @@ async function api(req, res, url) {
         const all = Object.values(db.users), t = now(), day = 86400000;
     const byDay = {}; for (const x of all) { const d = new Date(x.created || 0).toISOString().slice(0, 10); byDay[d] = (byDay[d] || 0) + 1; }
     return json(res, 200, { stats: { users: all.length, pairs: Object.keys(db.pairs).length, paired: all.filter((x) => x.pairId).length, active24h: all.filter((x) => t - (x.lastSeen || 0) < day).length, active7d: all.filter((x) => t - (x.lastSeen || 0) < 7 * day).length, orders: Object.keys(db.orders || {}).length, signupsByDay: byDay, earnings: { mockOrdersPaid: Object.values(db.orders || {}).filter((o) => o.status === 'paid').length, mockMAD: Object.values(db.orders || {}).filter((o) => o.status === 'paid').reduce((n, o) => n + (o.mad || (COIN_PACKS[o.packId] || {}).mad || 0), 0), ads: 'placeholder' }, notice: getNotice(), storage: store.kind },
-      users: all.sort((a, b) => (b.created || 0) - (a.created || 0)).map((x) => ({ id: x.id, blocked: !!x.blocked, owner: x.id === db.ownerId, name: x.name, email: x.email, created: x.created, lastSeen: x.lastSeen, paired: !!x.pairId, lang: x.lang, coins: x.coins, music: musicOn(x), musicOv: typeof x.musicOv === 'boolean' ? x.musicOv : null })) });
+      users: all.sort((a, b) => (b.created || 0) - (a.created || 0)).map((x) => ({ id: x.id, blocked: !!x.blocked, owner: x.id === db.ownerId, name: x.name, email: x.email, created: x.created, lastSeen: x.lastSeen, paired: !!x.pairId, lang: x.lang, coins: x.coins, music: musicOn(x), priv: privOn(x), musicOv: typeof x.musicOv === 'boolean' ? x.musicOv : null })) });
   }
   if (p === '/api/ver') return json(res, 200, { v: ver.get(u.id) || 0 });
   if (p === '/api/events') {
@@ -546,6 +549,10 @@ async function api(req, res, url) {
     const copy = JSON.parse(JSON.stringify(db)); for (const x of Object.values(copy.users || {})) { delete x.sessions; delete x.sessAt; }
     res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Disposition': 'attachment; filename="ar-cheriki-backup-' + today() + '.json"', 'Cache-Control': 'no-store' });
     return res.end(JSON.stringify({ exportedAt: new Date().toISOString(), data: copy }));
+  }
+  if (p === '/api/admin/priv') { // owner: grant (true), revoke (false) or reset (null) the private couple sections for one user
+    const t = db.users[String(b.id)]; if (!t) return json(res, 400, { error: 'target' });
+    if (b.on === null) delete t.privOv; else t.privOv = !!b.on; save(); ver.set(t.id, (ver.get(t.id) || 0) + 1); sseTo(t.id, 'state', {}); return json(res, 200, { ok: true, priv: privOn(t) });
   }
   if (p === '/api/admin/music') { // owner: grant (true), revoke (false) or reset to default (null) the music feature for one user
     const t = db.users[String(b.id)]; if (!t) return json(res, 400, { error: 'target' });
@@ -615,7 +622,12 @@ async function api(req, res, url) {
   if (p === '/api/meet') { pair.meetAt = b.at ? clean(b.at, 30) : null; return done(); }
   if (p === '/api/send') { // kind: miss | dua | tap | sticker
     const kind = b.kind;
-    if (!['miss', 'dua', 'tap', 'sticker', 'gift'].includes(kind)) return json(res, 400, { error: 'kind' });
+    if (!['miss', 'dua', 'tap', 'sticker', 'gift', 'priv'].includes(kind)) return json(res, 400, { error: 'kind' });
+    if (kind === 'priv') { // only for the two people who have the private sections
+      const mk = /^([acrp])(\d{1,2})$/.exec(String(b.key || ''));
+      if (!privOn(u) || !privOn(partnerOf(pair, u.id))) return json(res, 403, { error: 'priv_off' });
+      if (!mk || +mk[2] >= PRIV_N[mk[1]]) return json(res, 400, { error: 'key' });
+    }
     if (limited('send' + u.id, 30, 60000)) return json(res, 429, { error: 'rate' });
     let key = clean(b.key, 20);
     let giftNote = null;
