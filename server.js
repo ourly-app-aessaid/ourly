@@ -147,7 +147,13 @@ function normCh(s) {
   return String(s || '').normalize('NFD').replace(/[\u064B-\u065F\u0670\u0300-\u036f]/g, '')
     .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/œ/gi, 'oe').replace(/æ/gi, 'ae').replace(/ß/g, 'ss').toLowerCase();
 }
+const WYR_N = 15, MLK_N = 15, TRUTH_N = 12, DARE_N = 12, GUESS_MAX = 50;
+const rndq = (n, not) => { let q; do { q = crypto.randomInt(n); } while (n > 1 && q === not); return q; };
 const INIT = {
+  wyr: () => ({ q: crypto.randomInt(WYR_N), ans: [null, null], same: 0, n: 1, seen: 1 }),
+  mlk: () => ({ q: crypto.randomInt(MLK_N), ans: [null, null], same: 0, n: 1 }),
+  td: () => ({ turn: 0, kind: null, q: null, n: 0 }),
+  guess: () => ({ phase: 'set', setter: 0, secret: 0, guesses: [], found: false, score: [0, 0] }),
   xo: () => ({ board: Array(9).fill(null), turn: 0, winner: null, score: [0, 0], starter: 0 }),
   rps: () => ({ choices: [null, null], revealAt: 0, done: false, winner: null, score: [0, 0], round: 1 }),
   c4: () => ({ board: Array(42).fill(null), turn: 0, winner: null, score: [0, 0], starter: 0 }),
@@ -198,6 +204,36 @@ function gameAct(pair, uid, g, a) {
     if (c4win(s.board, p)) { s.winner = p; s.score[p]++; }
     else if (s.board.every((x) => x !== null)) s.winner = 'draw';
     else s.turn ^= 1;
+  } else if (g === 'wyr' || g === 'mlk') {
+    const N = g === 'wyr' ? WYR_N : MLK_N;
+    const done = s.ans[0] !== null && s.ans[1] !== null;
+    if (a.do === 'next') { if (!done) return fail('not finished'); s.q = rndq(N, s.q); s.ans = [null, null]; s.n++; return {}; }
+    const c = a.c | 0;
+    if ((c !== 0 && c !== 1) || s.ans[p] !== null) return fail('invalid');
+    s.ans[p] = c;
+    if (s.ans[0] !== null && s.ans[1] !== null && s.ans[0] === s.ans[1]) s.same++;
+  } else if (g === 'td') {
+    if (s.turn !== p) return fail('invalid');
+    if (a.do === 'pick') {
+      if (s.kind !== null || (a.k !== 'truth' && a.k !== 'dare')) return fail('invalid');
+      s.kind = a.k; s.q = crypto.randomInt(a.k === 'truth' ? TRUTH_N : DARE_N);
+    } else if (a.do === 'done') {
+      if (s.kind === null) return fail('invalid');
+      s.n++; s.kind = null; s.q = null; s.turn ^= 1;
+    } else if (a.do === 'skip') {
+      if (s.kind === null) return fail('invalid');
+      s.q = rndq(s.kind === 'truth' ? TRUTH_N : DARE_N, s.q);
+    } else return fail('invalid');
+  } else if (g === 'guess') {
+    if (a.do === 'reset') { const sc = s.score, st = s.setter ^ 1; Object.assign(s, INIT.guess(), { score: sc, setter: st }); return {}; }
+    if (a.do === 'set') {
+      const n = a.n | 0; if (s.phase !== 'set' || s.setter !== p || n < 1 || n > GUESS_MAX) return fail('invalid');
+      s.secret = n; s.phase = 'play';
+    } else if (a.do === 'guess') {
+      const n = a.n | 0; if (s.phase !== 'play' || s.setter === p || n < 1 || n > GUESS_MAX || s.found) return fail('invalid');
+      s.guesses.push(n);
+      if (n === s.secret) { s.found = true; s.phase = 'end'; s.score[p]++; }
+    } else return fail('invalid');
   } else if (g === 'rps') {
     if (a.do === 'next') {
       if (!s.done) return fail('not finished');
@@ -295,6 +331,8 @@ function gameView(pair, uid) {
       s.choices = s.done ? c : [null, null];
       s.revealIn = s.revealAt && !s.done ? Math.max(0, s.revealAt - now()) : 0;
     }
+    if (g === 'wyr' || g === 'mlk') { const d = s.ans[0] !== null && s.ans[1] !== null; s.done = d; s.mine = s.ans[p]; s.chosen = [s.ans[0] !== null, s.ans[1] !== null]; if (!d) s.ans = [null, null]; }
+    if (g === 'guess') { s.mineSetter = s.setter === p; const lg = s.guesses[s.guesses.length - 1]; s.hint = lg !== undefined && s.secret ? (lg < s.secret ? 'up' : lg > s.secret ? 'down' : 'ok') : null; if (!s.found && s.setter !== p) s.secret = 0; }
     if (g === 'memory') {
       s.deck = s.deck.map((e, i) => (s.matched[i] !== null || s.flipped.includes(i) ? e : null));
     }
