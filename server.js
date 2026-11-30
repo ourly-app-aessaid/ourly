@@ -382,7 +382,8 @@ const PLANS = { month: { days: 30, mad: 30, coins: 30 }, year: { days: 365, mad:
 // ---------- music: on by default for the owner and the owner's partner; the owner can grant or revoke per user ----------
 function musicOn(u) { if (!u) return false; if (typeof u.musicOv === 'boolean') return u.musicOv; if (isOwner(u)) return true; const pr = u.pairId && db.pairs[u.pairId]; const pt = pr && partnerOf(pr, u.id); return !!(pt && isOwner(pt)); }
 // ---------- private couple sections (angry / reproach): same grant rule as music, own override flag ----------
-function privOn(u) { if (!u) return false; if (typeof u.privOv === 'boolean') return u.privOv; if (isOwner(u)) return true; const pr = u.pairId && db.pairs[u.pairId]; const pt = pr && partnerOf(pr, u.id); return !!(pt && isOwner(pt)); }
+const PRIV_UI = process.env.PRIV_UI === '1'; // private sections are switched off for everyone unless PRIV_UI=1 (code and data are kept)
+function privOn(u) { if (!PRIV_UI || !u) return false; if (typeof u.privOv === 'boolean') return u.privOv; if (isOwner(u)) return true; const pr = u.pairId && db.pairs[u.pairId]; const pt = pr && partnerOf(pr, u.id); return !!(pt && isOwner(pt)); }
 const PRIV_N = { a: 8, c: 6, r: 12, p: 6 };
 // ---------- state view ----------
 function meView(u) {
@@ -405,7 +406,7 @@ function stateFor(u) {
       meetAt: pair.meetAt || null, completeness: completeness(pair), chatUnread: (pair.chat || []).filter((m) => m.by !== u.id && m.n > ((pair.chatSeen || {})[u.id] || 0)).length, cats: CATS,
       done: { me: a[u.id], partner: a[pt.id] },
       daily: { q: dq.q, mine: dq.ans[u.id] || null, answered: !!dq.ans[pt.id], both, theirs: both ? dq.ans[pt.id] : null },
-      inbox: (pair.inbox || []).slice(-30).map((m) => ({ id: m.id, mine: m.from === u.id, kind: m.kind, key: m.key, ts: m.ts, opened: m.kind !== 'gift' || !!m.opened })),
+      inbox: (pair.inbox || []).filter((m) => PRIV_UI || m.kind !== 'priv').slice(-30).map((m) => ({ id: m.id, mine: m.from === u.id, kind: m.kind, key: m.key, ts: m.ts, opened: m.kind !== 'gift' || !!m.opened })),
       games: gameView(pair, u.id),
     };
   }
