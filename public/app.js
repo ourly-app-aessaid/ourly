@@ -31,6 +31,7 @@ function connect() {
   window.es.addEventListener('music', (e) => { try { muApply(JSON.parse(e.data)); } catch (x) {} });
   window.es.addEventListener('gamewait', () => { if (navigator.vibrate) navigator.vibrate([60, 40, 60]); });
   window.es.addEventListener('here', (e) => { try { toast('👋 ' + STR[lang].here.replace('{n}', JSON.parse(e.data).name)); } catch (x) {} });
+  window.es.addEventListener('run', (e) => { try { runRecv(JSON.parse(e.data)); } catch (x) {} });
   window.es.addEventListener('live', (e) => { try { liveRecv(JSON.parse(e.data)); } catch (x) {} });
   window.es.onopen = refresh;
   window.es.onerror = () => { try { window.es.close(); } catch (e) {} window.es = null; setTimeout(connect, 2000); };
@@ -148,6 +149,7 @@ function render() {
   for (const id in keep) { const e = document.getElementById(id); if (e && !e.dataset.nokeep) e.value = keep[id]; }
   if (focusId) { const e = document.getElementById(focusId); if (e) { e.focus(); try { e.setSelectionRange(...sel); } catch (x) {} } }
   if (screen === 'draw') setupCanvas();
+  if (screen === 'run' && S && S.pair) runAfterRender();
   muSync(); nativeSync();
   window.pulseHome = false;
   chBadge();
@@ -196,6 +198,7 @@ function viewPairing() {
 }
 function viewMain() {
   const tabs = [['home', '🏠', 'home'], ['chat', '💬', 'chat'], ['express', '💌', 'express'], ['games', '🎮', 'games'], ['shop', '🛍️', 'shop'], ['me', '👤', 'me']];
+  if (screen === 'run') return runView() + (modal ? viewModal() : '');
   if (screen === 'ludo') return `<div class="lfull">${sLudo(S.pair.games.ludo)}</div>${modal ? viewModal() : ''}`;
   let body = screen ? viewScreen() : ({ home: viewHome, express: viewExpress, games: viewGames, shop: viewShop, me: viewMe }[tab])();
   const nav = `<div class="nav">${tabs.map(([k, i, t]) => k === 'chat' ? `<button data-a="chat" class="navchat"><i>💬</i>${T('chat')}<em class="chb" style="display:none"></em></button>` : `<button class="${tab === k && !screen ? 'on' : ''}" data-a="tab" data-v="${k}"><i>${i}</i>${T(t)}</button>`).join('')}</div>`;
@@ -241,7 +244,7 @@ function viewExpress() {
   const st = allSt.map((id) => `<button class="st ${canUse(id) ? '' : 'lock'}" data-a="${canUse(id) ? 'send' : 'stlock'}" data-k="sticker" data-v="${id}">${STICKERS[id]}</button>`).join('');
   return `<div class="card"><h3>💕 ${T('miss')}</h3>${miss}</div><div class="card"><h3>🤲 ${T('duas')}</h3>${duas}</div><div class="card"><h3>🌹 ${T('stickers')}</h3><div class="stickers">${st}</div><p class="sub" style="margin:8px 0 0;font-size:12px">${T('extraStickers')}</p></div>`;
 }
-const GAMES = [['xo', '❌⭕'], ['rps', '✊'], ['c4', '🔴'], ['memory', '🃏'], ['word', '🔤'], ['quiz', '💭'], ['draw', '🎨'], ['ludo', '🎲'], ['wyr', '🤔'], ['mlk', '🙋'], ['td', '😈'], ['guess', '🔢']];
+const GAMES = [['xo', '❌⭕'], ['rps', '✊'], ['c4', '🔴'], ['memory', '🃏'], ['word', '🔤'], ['quiz', '💭'], ['draw', '🎨'], ['ludo', '🎲'], ['wyr', '🤔'], ['mlk', '🙋'], ['td', '😈'], ['guess', '🔢'], ['run', '🏃']];
 function viewGames() {
   return `<div class="gcards">${GAMES.map(([k, i]) => `<button class="gc" data-a="screen" data-v="${k}"><i>${i}</i><b>${T('g_' + k)}</b><small>${T('d_' + k)}</small></button>`).join('')}</div>`;
 }
@@ -566,6 +569,8 @@ const A = {
   async peace() { const r = await api('/send', { kind: 'priv', key: 'a' + Math.floor(Math.random() * PRIV.en.a.length) }); if (!r.error) toast('🕊️ ' + T('privSent')); },
   gsel(el) { GS.sel = +el.dataset.v; render(); },
   gsend() { const n = GS.sel; if (!n) return; GS.sel = 0; const g = S.pair.games.guess; api('/game', { game: 'guess', do: g.phase === 'set' ? 'set' : 'guess', n }); },
+  runstart() { api('/game', { game: 'run', do: 'start' }); },
+  runexit() { const m = RN.me; if ((RN.mode === 'play' || RN.mode === 'count') && m && m.alive) { m.alive = false; runSend(m, false); api('/game', { game: 'run', do: 'over', round: m.round, sc: runScore(m) }); } RN.mode = 'lobby'; screen = ''; navPush(); render(); },
   ludodie(el) { LU.sel = +el.dataset.v; render(); },
   game(el) { const d = el.dataset; const b = { game: d.g }; if (d.i !== undefined) b.i = +d.i; if (d.col !== undefined) b.col = +d.col; if (d.c !== undefined) b.c = +d.c; if (d.do) b.do = d.do; if (d.ch) b.ch = d.ch; if (d.t !== undefined) b.t = +d.t; if (d.k) b.k = d.k; api('/game', b); },
   setword() { api('/game', { game: 'word', do: 'set', word: $('#wd').value }); },
@@ -761,4 +766,4 @@ function liveRecv(d) {
   if (!LV.el) liveOpen(true, d.from); else if (LV.el.querySelector('#lvt')) LV.el.querySelector('#lvt').textContent = '✍️ ' + d.from;
   liveApply(d.ops); if (navigator.vibrate && d.ops.some((o) => o.t === 't')) navigator.vibrate(40);
   if (LV.auto) { clearTimeout(LV.idle); LV.idle = setTimeout(() => { if (LV.auto) liveClose(); }, 45000); }
-    }
+                                    }
