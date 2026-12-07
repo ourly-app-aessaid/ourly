@@ -166,6 +166,7 @@ const INIT = {
   word: () => ({ phase: 'set', setter: 0, word: [], guessed: [], wrong: 0, score: [0, 0] }),
   quiz: () => ({ qs: shuffle([...QUIZ_OPTS.keys()]).slice(0, 5), ans: [{}, {}] }),
   draw: () => ({ strokes: [] }),
+  run: () => ({ round: 0, seed: 1, at: 0, res: [null, null], score: [0, 0], winner: null }), // split-screen runner: both play the same seeded course, the farther score wins
   ludo: () => ({ tok: [[-1, -1, -1, -1], [-1, -1, -1, -1]], turn: 0, dice: null, roll: null, last: null, dbl: false, dbls: 0, winner: null, score: [0, 0], starter: 0 }), // two dice: dice = [d1, d2] still to play (0 = used), roll = both values of this throw
 };
 const LUDO_START = [0, 26], LUDO_SAFE = new Set([0, 8, 13, 21, 26, 34, 39, 47]);
@@ -299,6 +300,18 @@ function gameAct(pair, uid, g, a) {
     const pts = a.pts.map((v) => Math.max(0, Math.min(1, +v || 0)));
     s.strokes.push({ by: p, c: a.c, w: Math.max(1, Math.min(24, a.w | 0 || 4)), pts });
     if (s.strokes.length > 300) s.strokes.shift();
+  } else if (g === 'run') {
+    if (a.do === 'start') {
+      if (!(s.round === 0 || s.winner !== null || now() - s.at > 180000)) return fail('busy');
+      s.round++; s.seed = crypto.randomInt(1, 1000000000); s.at = now() + 3500; s.res = [null, null]; s.winner = null; return {};
+    }
+    if (a.do === 'over') {
+      if ((a.round | 0) !== s.round || s.res[p] !== null) return fail('invalid');
+      s.res[p] = Math.floor(num(a.sc, 0, 1000000));
+      if (s.res[0] !== null && s.res[1] !== null) { s.winner = s.res[0] === s.res[1] ? 'draw' : s.res[0] > s.res[1] ? 0 : 1; if (s.winner !== 'draw') s.score[s.winner]++; }
+      return {};
+    }
+    return fail('invalid');
   } else if (g === 'ludo') {
     if (a.do === 'reset') { const sc = s.score, st = s.starter ^ 1; Object.assign(s, INIT.ludo(), { score: sc, starter: st, turn: st }); return {}; }
     if (s.winner !== null || s.turn !== p) return fail('invalid');
@@ -352,6 +365,7 @@ function gameView(pair, uid) {
       if (!(s.finished[0] && s.finished[1])) s.ans[1 - p] = {};
       s.both = s.finished[0] && s.finished[1];
     }
+    if (g === 'run') { s.startIn = Math.max(0, s.at - now()); s.age = s.at ? now() - s.at : 0; }
     if (g === 'ludo') { s.legalBy = s.dice !== null && s.turn === p && s.winner === null ? ludoLegalDice(s.tok[p], s.dice) : [[], []]; s.legal = [...new Set(s.legalBy.flat())]; }
     out[g] = s;
   }
@@ -678,6 +692,11 @@ async function api(req, res, url) {
     }
     const pid = pt.id; if (ops.length) { liveTo(pid, { from: u.name, ops }); if (!online(pid) && (u.liveNotiAt || 0) < now() - 60000) { u.liveNotiAt = now(); notifyUser(pid, 'live', u.name); } }
     return json(res, 200, { ok: true, online: online(pid) });
+  }
+  if (p === '/api/run') { // live runner position: relayed to the partner over the event stream, never stored
+    if (limited('run' + u.id, 300, 10000)) return json(res, 429, { error: 'rate' });
+    sseTo(pt.id, 'run', { r: num(b.r, 0, 1e6) | 0, d: num(b.d, 0, 1e6), l: num(b.l, -1, 3), j: num(b.j, 0, 3), o: b.o ? 1 : 0, a: b.a ? 1 : 0, c: num(b.c, 0, 1e5) | 0 });
+    return json(res, 200, { ok: true });
   }
   if (p === '/api/music/get' || p === '/api/music/set') { // shared playback for the pair: both partners hear the same track; needs the music feature on for the caller
     if (!musicOn(u)) return json(res, 403, { error: 'music_off' });
