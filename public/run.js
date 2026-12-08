@@ -1,6 +1,6 @@
 // Split-screen endless runner for two. Both phones play the same seeded course; each half of the screen shows one runner.
 // The farther score wins. Positions are relayed live (never stored); the result is recorded once both runs have ended.
-const RN = { round: -1, mode: 'lobby', seed: 1, startAt: 0, raf: 0, cv: null, sendAt: 0, me: null, pr: null, prs: null, lastT: 0, fx: [] };
+const RN = { pHere: 0, hiT: 0, hereShown: false, round: -1, mode: 'lobby', seed: 1, startAt: 0, raf: 0, cv: null, sendAt: 0, me: null, pr: null, prs: null, lastT: 0, fx: [] };
 const RUN_LANES = 3, RUN_ROW = 9, RUN_FIRST = 45;
 
 function runRand(seed, row) { // small deterministic generator: same seed + row gives the same obstacles on both phones
@@ -78,20 +78,30 @@ function runSync() { // called after each render: connect the saved game state w
   const me = S.pair.idx;
   if (g.round === RN.round) { if (RN.mode === 'play' || RN.mode === 'count') return; if (g.winner !== null && g.res[me] !== null) RN.mode = 'done'; else if (g.res[me] !== null) RN.mode = 'dead'; return; }
   if (g.round === 0) { RN.round = 0; RN.mode = 'lobby'; runLoopStart(); return; }
-  if (g.res[me] === null && g.winner === null && g.age < 180000) runBegin(g);
+  if (g.res[me] === null && g.winner === null && g.age < 4000) runBegin(g);
   else { RN.round = g.round; RN.mode = g.winner !== null ? 'done' : 'lobby'; runLoopStart(); }
+}
+
+const runHere = () => performance.now() - RN.pHere < 9000 && RN.pHere > 0;
+function runHi() { // presence ping: both players must be on this screen to start a live race
+  if (!token) return; fetch('/api/run', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ hi: 1 }) }).then((x) => x.json()).then((j) => { if (j && j.here && !RN.pHere) RN.pHere = performance.now(); }).catch(() => {});
+}
+function runBye() { RN.hiT = 0; RN.pHere = 0; RN.hereShown = false; if (token) fetch('/api/run', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ bye: 1 }) }).catch(() => {}); }
+function runPresence() { // called from the frame loop: ping every 3 s, refresh the lobby when the partner appears or leaves
+  const t = performance.now(); if (t - RN.hiT > 3000) { RN.hiT = t; runHi(); }
+  const h = runHere(); if (h !== RN.hereShown) { RN.hereShown = h; if (RN.mode === 'lobby' || RN.mode === 'done') render(); }
 }
 
 function runView() {
   const g = runRes(); const me = S.pair.idx; const m = RN.mode;
   const names = `${esc(S.me.name)} <b>${g.score[me]}</b> — <b>${g.score[1 - me]}</b> ${esc(S.partner.name)}`;
   let ov = '';
-  if (m === 'lobby') ov = `<div class="rnbox"><h2>🏃 ${T('g_run')}</h2><p>${T('runHow')}</p><div class="rnsc">${names}</div><button class="btn" data-a="runstart">${T('runGo')}</button></div>`;
+  if (m === 'lobby') ov = `<div class="rnbox"><h2>🏃 ${T('g_run')}</h2><p>${T('runHow')}</p><div class="rnsc">${names}</div>${runHere() ? `<button class="btn" data-a="runstart">${T('runGo')}</button>` : `<p>⏳ ${T('runWait')}</p><button class="btn" disabled style="opacity:.5">${T('runGo')}</button>`}</div>`;
   else if (m === 'dead' || m === 'done') {
     const mine = g.res[me], theirs = g.res[1 - me];
     const head = g.winner === null ? '💥 ' + T('runCrash') : g.winner === 'draw' ? '🤝 ' + T('draw') : g.winner === me ? '🏆 ' + T('win') : '😅 ' + T('lose');
     const wait = g.winner === null ? `<p>⏳ ${esc(S.partner.name)}…</p>` : '';
-    ov = `<div class="rnbox"><h2>${head}</h2><p>${esc(S.me.name)}: <b>${mine === null ? '…' : mine}</b><br>${esc(S.partner.name)}: <b>${theirs === null ? '…' : theirs}</b></p><div class="rnsc">${names}</div>${wait}${g.winner !== null ? `<button class="btn" data-a="runstart">${T('again')}</button>` : ''}</div>`;
+    ov = `<div class="rnbox"><h2>${head}</h2><p>${esc(S.me.name)}: <b>${mine === null ? '…' : mine}</b><br>${esc(S.partner.name)}: <b>${theirs === null ? '…' : theirs}</b></p><div class="rnsc">${names}</div>${wait}${g.winner !== null ? (runHere() ? `<button class="btn" data-a="runstart">${T('again')}</button>` : `<p>⏳ ${T('runWait')}</p>`) : ''}</div>`;
   }
   return `<div class="rnfull"><div id="rnhost"></div><div class="rntop"><button class="lib" data-a="runexit">🚪</button><button class="lib" data-a="sfxtoggle">${SFX.muted ? '🔇' : '🔊'}</button></div>${ov}</div>`;
 }
@@ -133,6 +143,7 @@ function runSend(m, alive) {
 function runFrame(ts) {
   RN.raf = 0; if (screen !== 'run' || !RN.cv || !document.body.contains(RN.cv)) { if (screen === 'run') RN.raf = requestAnimationFrame(runFrame); return; }
   const dt = Math.min(0.05, RN.lastT ? (ts - RN.lastT) / 1000 : 0.016); RN.lastT = ts;
+  runPresence();
   const m = RN.me;
   if (RN.mode === 'count') {
     const left = RN.startAt - performance.now(); const n = Math.ceil(left / 1000);
@@ -151,6 +162,9 @@ function runFrame(ts) {
 }
 
 function runRecv(p) { // partner position packet
+  if (p.hi) { const was = runHere(); RN.pHere = performance.now(); if (screen !== 'run' && typeof toast === 'function' && !was) toast('🏃 ' + (p.name || '') + ' — ' + T('runInvite')); return; }
+  if (p.bye) { RN.pHere = 0; return; }
+  RN.pHere = performance.now();
   const g = runRes(); if (!g || p.r !== g.round) return;
   const now = performance.now(), prev = RN.prs;
   let v = prev && now > prev.t ? (p.d - prev.d) / ((now - prev.t) / 1000) : 10; if (!(v > 0 && v < 30)) v = prev ? prev.v : 10;
@@ -233,4 +247,4 @@ function runPlayer(c, st, X, Y, sc, lw, av, name, ts) {
   c.save(); c.translate(x, y - lift - bob); c.textAlign = 'center'; c.textBaseline = 'alphabetic';
   if (st.roll > 0) { c.scale(1.1, 0.55); c.translate(0, u * 0.18); }
   c.font = Math.round(size) + 'px sans-serif'; c.fillText(av, 0, -u * 0.05); c.restore();
-                                                                }
+                                                                                                                                                      }
