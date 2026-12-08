@@ -28,6 +28,7 @@ process.on('SIGTERM', bye);
 process.on('SIGINT', bye);
 const rid = (n = 12) => crypto.randomBytes(n).toString('hex');
 const now = () => Date.now();
+const RUNHERE = new Map(); // user id -> last time they were on the runner screen (live race needs both present)
 function localDay(tz, t) { try { return new Intl.DateTimeFormat('en-CA', { timeZone: tz || 'Africa/Casablanca' }).format(new Date(t)); } catch (e) { return new Date(t).toISOString().slice(0, 10); } }
 function touchStreak(u, pair, pt) {
   const d = localDay(u.tz, now()), y = localDay(u.tz, now() - 86400000);
@@ -695,6 +696,9 @@ async function api(req, res, url) {
   }
   if (p === '/api/run') { // live runner position: relayed to the partner over the event stream, never stored
     if (limited('run' + u.id, 300, 10000)) return json(res, 429, { error: 'rate' });
+    if (b.bye) { RUNHERE.delete(u.id); sseTo(pt.id, 'run', { bye: 1 }); return json(res, 200, { ok: true }); }
+    RUNHERE.set(u.id, now());
+    if (b.hi) { sseTo(pt.id, 'run', { hi: 1, name: u.name, in: online(pt.id) ? 1 : 0 }); return json(res, 200, { ok: true, here: now() - (RUNHERE.get(pt.id) || 0) < 9000 }); }
     sseTo(pt.id, 'run', { r: num(b.r, 0, 1e6) | 0, d: num(b.d, 0, 1e6), l: num(b.l, -1, 3), j: num(b.j, 0, 3), o: b.o ? 1 : 0, a: b.a ? 1 : 0, c: num(b.c, 0, 1e5) | 0 });
     return json(res, 200, { ok: true });
   }
@@ -763,7 +767,9 @@ async function api(req, res, url) {
     if (pair.users.every((x) => pair.daily.ans[x]) && !pair.daily.rewarded) { pair.daily.rewarded = true; pair.users.forEach((x) => { db.users[x].coins += DAILY_REWARD; }); }
     return done();
   }
-  if (p === '/api/game') { const r = gameAct(pair, u.id, String(b.game), b); if (r.error) return json(res, 400, r); return done(); }
+  if (p === '/api/game') {
+    if (b.game === 'run' && b.do === 'start' && now() - (RUNHERE.get(partnerOf(pair, u.id).id) || 0) > 9000) return json(res, 400, { error: 'alone' });
+    const r = gameAct(pair, u.id, String(b.game), b); if (r.error) return json(res, 400, r); return done(); }
   // ----- shop / ads (STUBS) -----
   // ----- coin purchase through the provider abstraction (mock only) -----
   if (p === '/api/pay/create') {
